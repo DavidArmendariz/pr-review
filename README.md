@@ -5,6 +5,30 @@ into a private review page: what the PR does, an architecture diagram, every fin
 words with the technical detail folded, and buttons to post comments, submit the review, go
 deeper on a finding, follow GitHub threads and catch up with new commits.
 
+## Why
+
+Reviewing a PR well means reading the diff, the code around it, what BugBot already flagged
+and what teammates already said, then writing comments that hold up. This project does the
+legwork and puts it all on one page, so you start from an explanation and a checked list of
+findings instead of a raw diff, and you stay in control of what reaches GitHub.
+
+## How it works
+
+1. **Collect.** The skill runs Claude Code's `/code-review` on the PR and pulls the existing
+   BugBot and human review threads with `gh`.
+2. **Explain.** It writes the background, the key terms, what the PR changes and a
+   before/after architecture diagram, all grounded in `path:line` links.
+3. **Verify and sort.** Each finding is checked against the code (and, where possible, in a
+   dev environment), then grouped by who raised it: BugBot, new findings, people, and
+   dropped findings with the reason they were rejected.
+4. **Publish privately.** The result is a private Claude Artifact page. Nothing is posted to
+   GitHub unless you press **Post to PR** or submit the review box on that page.
+5. **Follow up.** `update` re-checks the review against new commits, marking findings as
+   fixed, changed or new, and the page syncs the GitHub threads it started.
+
+The inbox (`server.py`) is a small local web app that lists the PRs that need you across
+your GitHub accounts and starts reviews in the background.
+
 Works across several GitHub accounts. Each repo belongs to one account, and that account
 decides which GitHub login and which Claude Code profile (`claude` or `claude-personal`)
 reviews it, so work code is only ever reviewed and published under the work account.
@@ -45,7 +69,7 @@ to change the tool itself.
 
 - `server.py`, `index.html`: the inbox.
 - `.claude/skills/custom-code-review/`: the skill, its scripts and `reference-page.html`, the
-  template every review page starts from.
+  template every review page starts from (a fictional example review, not a real PR).
 - `setup.sh`: first-time setup and link repair.
 - `config.json` (gitignored), `config.example.json`.
 - `reviews/` (gitignored): generated page sources, `index.json` (PR → page and reviewed

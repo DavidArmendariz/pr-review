@@ -4,7 +4,7 @@ description: Personal PR review. Runs /code-review on a pull request, collects w
 argument-hint: "[update|rebuild [confirmed]] [low|medium|high|xhigh] <PR number or URL>"
 ---
 
-# DM code review
+# Custom code review
 
 Turn a PR into one read-through: what it does and why, then every finding, sorted by
 who raised it, each with the code it points at and how to fix it.
@@ -166,8 +166,10 @@ complete working review page (a fictional example PR), never from scratch or mem
    keeping the markup patterns described below (class names and `data-*` attributes the
    scripts read).
 5. Publish with `capabilities: {comments: {}, db: {}}`.
-When you improve the page's look or behaviour on a real review, copy the improved file
-back over `reference-page.html` so the next review starts from it.
+When you improve the page's look or behaviour on a real review, port only the improved
+`<style>`, scripts and markup patterns back into `reference-page.html`, keeping its
+fictional example content. Never copy a real review over it: this repo is public, and
+the reference page must not contain any real repo, PR, person, ticket, code or link.
 
 **Page sections, in order:**
 
@@ -452,7 +454,8 @@ commit. Never delete a card.
      change, e.g. "2 fixed, 1 still blocking (1), 1 new". Set `data-blocking` again.
 6. **Publish to the same URL**, run a thread sync, then update the `index.json` entry's
    `commit` to `NEW` and `reviewed_at` to today. If you improved the page's markup or
-   scripts along the way, copy the file over `reference-page.html`.
+   scripts along the way, port those changes into `reference-page.html` as in step 5 of
+   "Building the page" (fictional content stays; never copy a real review over it).
 7. **Chat:** three lines: what got fixed, what's still open, what's new, plus the link.
 
 ## 10. Chat reply
