@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review Inbox</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5f6b7a; --border: #e2e6eb;
+    --accent: #2f6fde; --bad: #c8352b; --warn: #b8740b; --good: #3c7a4a; --chip: #eef1f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111418; --card: #1a1e24; --text: #e6e9ee; --muted: #93a0b0; --border: #2a3039;
+      --accent: #6c9cf0; --bad: #f0706a; --warn: #e0a84a; --good: #6fc285; --chip: #242a33; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 16px 64px; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+  h1 { font-size: 20px; margin: 0; flex: 1; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 24px 0 8px; font-weight: 600; }
+  .sub { color: var(--muted); font-size: 13px; }
+  button { font: inherit; font-size: 13px; border: 1px solid var(--border); background: var(--card); color: var(--text);
+    border-radius: 6px; padding: 4px 10px; cursor: pointer; white-space: nowrap; }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .55; cursor: default; }
+  a.btn { font-size: 13px; border: 1px solid var(--accent); color: var(--accent); background: var(--card); border-radius: 6px;
+    padding: 4px 10px; text-decoration: none; white-space: nowrap; }
+  a.btn:hover { background: var(--accent); color: var(--card); }
+  .gen { font-size: 12.5px; color: var(--warn); white-space: nowrap; }
+  .gen code { font-size: 12px; background: var(--chip); padding: 1px 5px; border-radius: 4px; color: var(--text); cursor: pointer; }
+  .flash { font-size: 12.5px; color: var(--bad); }
+  .needs { font-size: 12px; font-weight: 700; color: var(--bad); white-space: nowrap; }
+  .calm { font-size: 12px; color: var(--good); white-space: nowrap; }
+  .account { margin-bottom: 36px; }
+  .acct-head { display: flex; align-items: baseline; gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 6px; margin-top: 8px; }
+  .acct-name { font-size: 16px; font-weight: 700; text-transform: capitalize; }
+  .stale { font-size: 12.5px; color: var(--warn); font-weight: 600; white-space: nowrap; align-self: center; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .actions { flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+  .row { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px;
+    margin-bottom: 6px; display: flex; gap: 12px; align-items: center; }
+  .main { flex: 1; min-width: 0; }
+  .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .title a { color: var(--text); text-decoration: none; }
+  .title a:hover { color: var(--accent); }
+  .meta { color: var(--muted); font-size: 12.5px; margin-top: 2px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .chip { background: var(--chip); border-radius: 999px; padding: 0 8px; font-size: 11.5px; }
+  .add { color: var(--good); } .del { color: var(--bad); }
+  .ci-failing { color: var(--bad); } .ci-running { color: var(--warn); } .ci-passing { color: var(--good); }
+  .old { color: var(--warn); font-weight: 600; }
+  .actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .muted-row { opacity: .6; }
+  .empty { color: var(--muted); padding: 12px 2px; }
+  .error { color: var(--bad); }
+  details > summary { cursor: pointer; list-style: none; }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary h2::before { content: "▸ "; } details[open] > summary h2::before { content: "▾ "; }
+  @media (max-width: 600px) { .row { flex-direction: column; align-items: stretch; } .title { white-space: normal; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Review inbox</h1>
+    <span class="sub" id="status">Loading…</span>
+    <button id="refresh">Refresh</button>
+  </header>
+  <div id="list"></div>
+</main>
+<script>
+const REFRESH_MS = 5 * 60 * 1000;
+const DEFAULT_OPEN = ["you", "following", "mine"];
+const toggled = new Map();
+let accountsData = [];
+let prs = [];
+let mine = [];
+const isOpen = id => toggled.has(id) ? toggled.get(id) : DEFAULT_OPEN.some(s => id.endsWith("-" + s));
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function age(iso) {
+  const hours = (Date.now() - new Date(iso)) / 36e5;
+  if (hours < 1) return `${Math.round(hours * 60)}m`;
+  if (hours < 24) return `${Math.round(hours)}h`;
+  return `${Math.round(hours / 24)}d`;
+}
+
+const GEN_POLL_MS = 30 * 1000;
+const flashes = {};
+
+function reviewActions(pr) {
+  const parts = [];
+  if (pr.reviewUrl) parts.push(`<a class="btn" href="${esc(pr.reviewUrl)}" target="_blank" rel="noopener">Review page</a>`);
+  if (pr.reviewUrl && pr.commitsSinceReview > 0 && !pr.generating) {
+    const n = pr.commitsSinceReview;
+    parts.push(`<span class="stale" title="Reviewed at ${esc((pr.reviewedCommit || "").slice(0, 7))}">${n} new commit${n === 1 ? "" : "s"} since review</span>`);
+  }
+  if (pr.generating) {
+    const mins = Math.max(0, Math.round((Date.now() - new Date(pr.generating.started)) / 60000));
+    const verb = pr.generating.mode === "update" ? "Updating review" : pr.reviewUrl ? "Rebuilding" : "Generating";
+    parts.push(`<span class="gen" title="Click the command to copy it">${verb}… ${mins}m · <code data-copy="claude attach ${esc(pr.generating.id)}">claude attach ${esc(pr.generating.id)}</code></span>`);
+  } else if (pr.canGenerate && pr.reviewUrl) {
+    const primary = pr.commitsSinceReview > 0 ? ' class="primary"' : "";
+    parts.push(`<button${primary} data-generate="${esc(pr.key)}" data-mode="update" title="Re-check each finding against the new code and look for new problems">Update review</button>`);
+    parts.push(`<button data-generate="${esc(pr.key)}" data-mode="rebuild" title="Build the page again from scratch">Rebuild</button>`);
+  } else if (pr.canGenerate) {
+    parts.push(`<button data-generate="${esc(pr.key)}" data-mode="rebuild">Generate review</button>`);
+  }
+  if (flashes[pr.key]) parts.push(`<span class="flash">${esc(flashes[pr.key])}</span>`);
+  return parts.join("");
+}
+
+function row(pr) {
+  const waiting = (Date.now() - new Date(pr.createdAt)) / 36e5;
+  const status = [];
+  if (pr.ci !== "none") status.push(`<span class="ci-${pr.ci}">CI ${pr.ci}</span>`);
+  if (pr.approvals) status.push(`${pr.approvals} approved`);
+  if (pr.changesRequested) status.push(`<span class="ci-failing">changes requested</span>`);
+  if (pr.youReviewed) status.push("you reviewed before");
+  return `<div class="row ${pr.done ? "muted-row" : ""}">
+    <div class="main">
+      <div class="title"><a href="${esc(pr.url)}" target="_blank" rel="noopener">${esc(pr.title)}</a></div>
+      <div class="meta">
+        <span>${esc(pr.repository.name)}#${pr.number}</span>
+        <span>${esc(pr.author.login)}</span>
+        <span class="${waiting > 48 ? "old" : ""}">opened ${age(pr.createdAt)} ago</span>
+        <span><span class="add">+${pr.additions}</span> <span class="del">−${pr.deletions}</span> · ${pr.changedFiles} files</span>
+        ${status.join(" · ")}
+        ${pr.isDraft ? '<span class="chip">draft</span>' : ""}
+      </div>
+    </div>
+    <div class="actions">
+      ${reviewActions(pr)}
+      <button data-done="${esc(pr.key)}">${pr.done ? "Undo" : "Done"}</button>
+    </div>
+  </div>`;
+}
+
+function mineRow(pr) {
+  const facts = [];
+  if (pr.ci !== "none") facts.push(`<span class="ci-${pr.ci}">CI ${pr.ci}</span>`);
+  if (pr.approvals) facts.push(`<span class="ci-passing">${pr.approvals} approved</span>`);
+  if (pr.changesRequestedBy.length) facts.push(`<span class="ci-failing">changes requested by ${pr.changesRequestedBy.map(esc).join(", ")}</span>`);
+  if (pr.conflict) facts.push(`<span class="ci-failing">merge conflict</span>`);
+  if (pr.threads.bugbot) facts.push(`<span class="ci-running">${pr.threads.bugbot} unresolved BugBot</span>`);
+  if (pr.threads.people) facts.push(`<span class="ci-running">${pr.threads.people} unresolved from people</span>`);
+  if (pr.threads.bots) facts.push(`${pr.threads.bots} unresolved from other bots`);
+  if (pr.threads.answered) facts.push(`${pr.threads.answered} you answered, waiting on them`);
+  return `<div class="row">
+    <div class="main">
+      <div class="title"><a href="${esc(pr.url)}" target="_blank" rel="noopener">${esc(pr.title)}</a></div>
+      <div class="meta">
+        <span>${esc(pr.repository.name)}#${pr.number}</span>
+        <span>updated ${age(pr.updatedAt)} ago</span>
+        <span><span class="add">+${pr.additions}</span> <span class="del">−${pr.deletions}</span> · ${pr.changedFiles} files</span>
+        ${facts.join(" · ")}
+        ${pr.isDraft ? '<span class="chip">draft</span>' : ""}
+      </div>
+    </div>
+    <div class="actions">
+      ${pr.attention.length ? `<span class="needs">needs you</span>` : `<span class="calm">all clear</span>`}
+      <a class="btn" href="${esc(pr.url)}" target="_blank" rel="noopener">Open on GitHub</a>
+    </div>
+  </div>`;
+}
+
+function mineSection(list, acct) {
+  if (!list.length) return "";
+  const waiting = list.filter(p => p.attention.length).length;
+  const title = `Your PRs (${list.length}${waiting ? `, ${waiting} need you` : ""})`;
+  const id = `${acct}-mine`;
+  return `<details data-section="${id}" ${isOpen(id) ? "open" : ""}><summary><h2>${title}</h2></summary>${list.map(mineRow).join("")}</details>`;
+}
+
+function section(acct, kind, title, items, emptyText) {
+  const body = items.length ? items.map(row).join("") : `<div class="empty">${emptyText}</div>`;
+  if (kind === "you") return `<h2>${title} (${items.length})</h2>${body}`;
+  if (!items.length) return "";
+  const id = `${acct}-${kind}`;
+  return `<details data-section="${id}" ${isOpen(id) ? "open" : ""}><summary><h2>${title} (${items.length})</h2></summary>${body}</details>`;
+}
+
+function accountBlock(account) {
+  const list = account.prs;
+  const active = list.filter(p => !p.done && !p.isDraft);
+  const you = active.filter(p => p.reason === "you" || p.reason === "assigned");
+  const a = account.name;
+  return `<section class="account">
+    <div class="acct-head"><span class="acct-name">${esc(a)}</span><span class="sub">${esc(account.login)}</span></div>
+    ${account.error ? `<div class="error">Couldn't load this account: ${esc(account.error)}</div>` : ""}
+    ${section(a, "you", "Waiting on you", you, "Inbox zero.")}
+    ${mineSection(account.mine, a)}
+    ${section(a, "following", "Following: reviewed, still open", active.filter(p => p.reason === "following"))}
+    ${section(a, "team", "Team requests", active.filter(p => p.reason === "team"))}
+    ${section(a, "drafts", "Drafts", list.filter(p => !p.done && p.isDraft))}
+    ${section(a, "done", "Done until new commits", list.filter(p => p.done))}
+  </section>`;
+}
+
+function render() {
+  const waiting = prs.filter(p => !p.done && !p.isDraft && (p.reason === "you" || p.reason === "assigned")).length;
+  document.title = waiting ? `(${waiting}) Review Inbox` : "Review Inbox";
+  document.getElementById("list").innerHTML = accountsData.map(accountBlock).join("");
+}
+
+async function load() {
+  try {
+    const res = await fetch("/api/prs");
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error);
+    accountsData = body.accounts || [];
+    prs = accountsData.flatMap(a => a.prs);
+    mine = accountsData.flatMap(a => a.mine);
+    document.getElementById("status").textContent = `updated ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+  } catch (error) {
+    console.error(error);
+    document.getElementById("status").innerHTML = `<span class="error">${esc(error.message)}</span>`;
+  }
+  render();
+}
+
+async function toggleDone(pr) {
+  pr.done = !pr.done;
+  render();
+  try {
+    const res = await fetch("/api/done", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-PR-Review": "1" },
+      body: JSON.stringify({ key: pr.key, sha: pr.done ? pr.sha : null }),
+    });
+    if (!res.ok) throw new Error((await res.json()).error);
+  } catch (error) {
+    console.error(error);
+    pr.done = !pr.done;
+    render();
+  }
+}
+
+const REBUILD_WARNING = "Rebuild replaces this review page's content with a fresh review.\n\n" +
+  "Kept: the page link, your ignores, the GitHub threads it follows.\n" +
+  "Lost: fixed/changed history, Go deeper explanations and corrections, edited Post to PR drafts.\n\n" +
+  "To just catch up with new commits, use Update review instead.\n\nRebuild anyway?";
+
+async function generate(pr, button) {
+  if (button.dataset.mode === "rebuild" && pr.reviewUrl && !window.confirm(REBUILD_WARNING)) return;
+  button.disabled = true;
+  button.textContent = "Starting…";
+  delete flashes[pr.key];
+  try {
+    const res = await fetch("/api/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-PR-Review": "1" },
+      body: JSON.stringify({ key: pr.key, mode: button.dataset.mode }),
+    });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error);
+  } catch (error) {
+    console.error(error);
+    flashes[pr.key] = error.message;
+  }
+  load();
+}
+
+document.addEventListener("click", async event => {
+  const target = event.target.closest("button, code[data-copy]");
+  if (!target) return;
+  if (target.dataset.done) toggleDone(prs.find(p => p.key === target.dataset.done));
+  if (target.dataset.generate) generate(prs.find(p => p.key === target.dataset.generate), target);
+  if (target.dataset.copy) {
+    try {
+      await navigator.clipboard.writeText(target.dataset.copy);
+      const original = target.textContent;
+      target.textContent = "Copied";
+      setTimeout(() => { target.textContent = original; }, 1200);
+    } catch (error) {
+      console.error(error);
+    }
+  }
+});
+setInterval(() => { if (prs.some(p => p.generating)) load(); }, GEN_POLL_MS);
+document.addEventListener("toggle", event => {
+  const id = event.target.dataset?.section;
+  if (id) toggled.set(id, event.target.open);
+}, true);
+document.getElementById("refresh").onclick = load;
+setInterval(load, REFRESH_MS);
+load();
+</script>
+</body>
+</html>

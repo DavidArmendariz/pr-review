@@ -1,0 +1,8 @@
+# Personal settings: accounts, GitHub logins, local checkout paths.
+config.json
+# Generated review pages, the PR → page index and thread maps.
+reviews/
+# Inbox state: Done marks and running generations.
+state/
+__pycache__/
+.DS_Store

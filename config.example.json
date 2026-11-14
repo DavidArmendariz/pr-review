@@ -1,0 +1,29 @@
+{
+ "accounts": [
+  {
+   "name": "work",
+   "github": "your-work-github-login",
+   "claude_config_dir": "~/.claude",
+   "owners": ["YourCompanyOrg"],
+   "repos": {
+    "YourCompanyOrg/main-app": "~/work/main-app"
+   },
+   "noise_logins": ["github-actions", "codecov", "sonarqubecloud"],
+   "ticket": {"system": "linear", "pattern": "\\b([A-Z]{2,6}-\\d+)\\b"},
+   "verify_hint": "How to test a claim locally, e.g. a console command in the dev container."
+  },
+  {
+   "name": "personal",
+   "github": "your-personal-github-login",
+   "claude_config_dir": "~/.claude-personal",
+   "owners": ["your-personal-github-login"],
+   "repos": {
+    "your-personal-github-login/side-project": "~/personal/side-project"
+   }
+  }
+ ],
+ "bugbot_logins": ["cursor", "cursor[bot]"],
+ "noise_logins": ["github-actions", "codecov", "vercel", "sonarqubecloud", "dependabot[bot]"],
+ "ticket": {"system": "none", "pattern": "\\b([A-Z]{2,6}-\\d+)\\b"},
+ "verify_hint": ""
+}

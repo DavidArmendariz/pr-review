@@ -1,0 +1,1092 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>PR 1234 review</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* Layout: single reading column, wide diagram band, findings as stacked cards grouped by who raised them */
+  :root {
+    --bg: #f5f6f4; --surface: #ffffff; --fg: #1c211f; --muted: #5d6762; --line: #dde2de;
+    --accent: #1f6b5c; --code-bg: #eef1ee;
+    --core: #e3ecf8; --core-line: #4a6fa5; --new: #dcefe7; --new-line: #2e7d63; --host: #eceeec;
+    --high: #b3261e; --high-bg: #fbe9e7; --med: #9a6100; --med-bg: #fdf1dc; --low: #4f5b55; --low-bg: #eceeec;
+    --ok: #2e7d4f;
+    --sans: "IBM Plex Sans", -apple-system, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --bg: #121514; --surface: #1a1e1c; --fg: #e4e8e5; --muted: #98a39d; --line: #2c3330;
+    --accent: #6cc4ad; --code-bg: #202623;
+    --core: #1d2a3d; --core-line: #7fa3d9; --new: #17332a; --new-line: #62c29f; --host: #252b28;
+    --high: #f08a80; --high-bg: #3a1f1c; --med: #e7b25c; --med-bg: #362a14; --low: #aab4ae; --low-bg: #262c29;
+    --ok: #6fcf97; color-scheme: dark; } }
+  :root[data-theme="dark"] {
+    --bg: #121514; --surface: #1a1e1c; --fg: #e4e8e5; --muted: #98a39d; --line: #2c3330;
+    --accent: #6cc4ad; --code-bg: #202623;
+    --core: #1d2a3d; --core-line: #7fa3d9; --new: #17332a; --new-line: #62c29f; --host: #252b28;
+    --high: #f08a80; --high-bg: #3a1f1c; --med: #e7b25c; --med-bg: #362a14; --low: #aab4ae; --low-bg: #262c29;
+    --ok: #6fcf97; color-scheme: dark; }
+  body { background: var(--bg); color: var(--fg); font: 15px/1.6 var(--sans); }
+  .wrap { max-width: 920px; margin: 0 auto; padding-block: 32px 64px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  h1 { font-size: 26px; line-height: 1.25; margin: 0 0 6px; font-weight: 600; text-wrap: balance; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600;
+    margin: 44px 0 14px; display: flex; align-items: center; gap: 10px; }
+  h3 { font-size: 16px; margin: 0; font-weight: 600; line-height: 1.35; }
+  a { color: var(--accent); }
+  p { margin: 0 0 10px; max-width: 70ch; }
+  code, .path { font-family: var(--mono); font-size: 13px; }
+  p code, li code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  .meta { color: var(--muted); font-size: 14px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .links a { font-size: 13px; text-decoration: none; border: 1px solid var(--line); background: var(--surface);
+    padding: 3px 10px; border-radius: 999px; }
+  .verdict { padding: 14px 16px; border-radius: 10px; background: var(--high-bg); color: var(--fg); }
+  .verdict strong { color: var(--high); }
+  .count { font-size: 12px; background: var(--surface); border: 1px solid var(--line); color: var(--fg);
+    border-radius: 999px; padding: 0 8px; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+  dl.what { display: grid; grid-template-columns: 130px 1fr; gap: 10px 18px; margin: 0; }
+  dl.what dt { font-weight: 600; }
+  dl.what dd { margin: 0; min-width: 0; }
+  dl.what ul { margin: 0; padding-left: 18px; }
+  .terms-title { margin: 22px 0 10px; font-size: 15px; }
+  dl.terms { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 4px 18px; }
+  dl.terms dt { font-weight: 600; padding-top: 12px; }
+  dl.terms dd { margin: 2px 0 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); max-width: 75ch; }
+  dl.terms dd:last-child { border-bottom: 0; }
+  figure { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .diagram { overflow-x: auto; }
+  .diagram svg { display: block; width: 100%; min-width: 760px; height: auto; color: var(--fg); }
+  .diagram h4 { margin: 4px 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+  .diagram + .diagram { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+  figcaption { color: var(--muted); font-size: 13.5px; margin-top: 12px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--muted); margin-top: 10px; }
+  .legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px;
+    margin-right: 6px; vertical-align: -2px; border: 1px solid; }
+  .lg-host::before { background: var(--host); border-color: var(--muted) !important; }
+  .lg-core::before { background: var(--core); border-color: var(--core-line) !important; }
+  .lg-new::before { background: var(--new); border-color: var(--new-line) !important; }
+  .lg-risk::before { background: var(--high); border-color: var(--high) !important; border-radius: 50% !important; }
+  .finding { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-bottom: 12px; }
+  .finding header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .finding header h3 { flex: 1 1 100%; }
+  .pill { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; border-radius: 999px; padding: 1px 9px; }
+  .sev-high { background: var(--high-bg); color: var(--high); }
+  .sev-med { background: var(--med-bg); color: var(--med); }
+  .sev-low { background: var(--low-bg); color: var(--low); }
+  .tag { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
+  .tag.ok { color: var(--ok); }
+  .num { font-family: var(--mono); font-size: 12px; font-weight: 600; color: #fff; background: var(--high);
+    border-radius: 50%; width: 20px; height: 20px; display: inline-grid; place-items: center; }
+  .finding .path { display: inline-block; margin-bottom: 6px; word-break: break-all; }
+  pre { background: var(--code-bg); border-radius: 8px; padding: 10px 12px; overflow-x: auto; margin: 6px 0 12px;
+    font: 12.5px/1.55 var(--mono); }
+  .field { margin: 8px 0 0; }
+  .field b { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 2px; }
+  .field p { margin: 0 0 6px; }
+  .none { color: var(--muted); }
+  details { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; }
+  details summary { cursor: pointer; font-weight: 600; }
+  details ul { margin: 10px 0 0; padding-left: 18px; }
+  details li { margin-bottom: 8px; }
+  .post { margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 12px; }
+  .post label { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+  .post textarea { width: 100%; box-sizing: border-box; min-height: 120px; resize: vertical; font: 13px/1.5 var(--mono);
+    color: var(--fg); background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .post textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .post-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+  .post-actions button { font: 500 13px var(--sans); border-radius: 8px; padding: 6px 12px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
+  .post-actions button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  .post-actions button:disabled { opacity: .5; cursor: default; }
+  .post-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .post-actions a { font-size: 13px; }
+  .post-status { font-size: 13px; color: var(--muted); flex: 1 1 220px; }
+  .post-status.ok { color: var(--ok); } .post-status.err { color: var(--high); }
+  .side { display: none; }
+  @media (min-width: 1180px) {
+    .layout { display: grid; grid-template-columns: 180px minmax(0, 920px); gap: 32px; max-width: 1180px; margin: 0 auto;
+      padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+    .layout .wrap { margin: 0; padding-left: 0; padding-right: 0; }
+    .side { display: flex; flex-direction: column; gap: 4px; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 32px);
+      align-self: start; margin-top: 32px; font-size: 13.5px; }
+    .side a { text-decoration: none; padding: 3px 8px; border-radius: 6px; color: var(--fg); }
+    .side a:hover { background: var(--code-bg); }
+    .side a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .side .side-title { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; margin: 14px 8px 4px; }
+    .side .side-title:first-child { margin-top: 0; }
+  }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  h2[id] { scroll-margin-top: 16px; }
+  .ask { justify-content: flex-end; }
+  .ask .post-status { flex: 0 1 auto; order: -1; margin-right: auto; }
+  .ask .post-status:empty { display: none; }
+  article.finding.waiting header, article.finding.ignored header { flex-wrap: nowrap; align-items: center; }
+  article.finding.waiting header h3, article.finding.ignored header h3 { flex: 1 1 0; min-width: 0; }
+  article.finding.waiting header .ask, article.finding.ignored header .ask { flex: 0 0 auto; width: auto; }
+  @media (max-width: 600px) {
+    article.finding.waiting header, article.finding.ignored header { flex-wrap: wrap; }
+    article.finding.waiting header .ask, article.finding.ignored header .ask { margin-left: auto; }
+  }
+  .tag.status-fixed { color: var(--ok); border-color: var(--ok); }
+  .tag.status-changed { color: var(--med); border-color: var(--med); }
+  .tag.status-new { color: var(--accent); border-color: var(--accent); }
+  article.finding.waiting[data-status="fixed"] header h3::before { color: var(--ok); }
+  .meta .reviewed code { font-size: 12.5px; }
+  article.finding.waiting { opacity: .7; padding-block: 10px; }
+  article.finding.waiting > :not(header) { display: none; }
+  article.finding.waiting header [data-ask], article.finding.waiting header .tag, article.finding.waiting header .pill, article.finding.waiting header .num { display: none; }
+  article.finding.waiting header h3::before { content: attr(data-wait-label) " · "; color: var(--muted); font-weight: 500; }
+  article.finding.waiting header h3 { flex: 1 1 auto; font-size: 14px; }
+  article.finding.waiting header .ask { flex: 0 0 auto; margin-top: 0; }
+  article.finding.waiting[data-source="bugbot"] header .pill { display: inline; }
+  article.finding.replied header h3::after { content: " · new reply"; color: var(--med); font-weight: 600; font-size: 13px; }
+  article.finding.ignored { opacity: .65; padding-block: 10px; }
+  article.finding.ignored > :not(header) { display: none; }
+  article.finding.ignored header [data-ask], article.finding.ignored [data-expand] { display: none; }
+  article.finding.ignored header .tag, article.finding.ignored header .pill, article.finding.ignored header .num { display: none; }
+  article.finding.ignored header h3::before { content: "Ignored · "; color: var(--muted); font-weight: 500; }
+  article.finding.ignored header h3 { flex: 1 1 auto; font-size: 14px; }
+  article.finding.ignored header .ask { flex: 0 0 auto; margin-top: 0; }
+  details.tech { margin: 6px 0 4px; }
+  details.tech > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); padding: 4px 0; }
+  details.tech[open] > summary { margin-bottom: 6px; }
+  .field.plain { background: var(--code-bg); border-radius: 8px; padding: 10px 12px; margin: 4px 0 12px; }
+  .field.plain ul { margin: 0; padding-left: 18px; }
+  .field.plain li { margin: 3px 0; }
+  .ask { margin-top: 4px; flex: 1 1 100%; }
+  .ask button { font-size: 12.5px; padding: 4px 10px; }
+  .ask textarea { width: 100%; box-sizing: border-box; min-height: 140px; margin-top: 8px; font: 12.5px/1.5 var(--mono);
+    color: var(--fg); background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .gh-thread { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .gh-thread .gh-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 8px 12px;
+    background: var(--code-bg); font-size: 12.5px; color: var(--muted); }
+  .gh-thread .gh-head strong { color: var(--fg); font-weight: 600; }
+  .gh-thread .gh-state.open { color: var(--med); } .gh-thread .gh-state.resolved { color: var(--ok); }
+  .gh-hunk { border-top: 1px solid var(--line); }
+  .gh-hunk-path { padding: 6px 12px; font-size: 12.5px; color: var(--muted); }
+  .gh-hunk-path code { font-size: 12.5px; color: var(--fg); }
+  .gh-hunk-code { overflow-x: auto; font: 12.5px/1.6 var(--mono); border-top: 1px solid var(--line); }
+  .gh-line { display: grid; grid-template-columns: 3.2em 1.4em 1fr; white-space: pre; min-width: max-content; }
+  .gh-line .gh-num { color: var(--muted); text-align: right; padding-right: 8px; user-select: none; }
+  .gh-line .gh-sign { color: var(--muted); user-select: none; }
+  .gh-line.add { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+  .gh-line.add .gh-sign { color: var(--ok); }
+  .gh-line.del { background: color-mix(in srgb, var(--high) 12%, transparent); }
+  .gh-line.del .gh-sign { color: var(--high); }
+  .gh-line:last-child { box-shadow: inset 2px 0 0 var(--accent); }
+  .gh-comment { padding: 10px 12px; border-top: 1px solid var(--line); }
+  .gh-comment .gh-meta { font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
+  .gh-comment .gh-meta b { color: var(--fg); font-weight: 600; }
+  .gh-comment .gh-body { white-space: pre-wrap; font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
+  .gh-comment.mine { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .sync-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 36px; padding: 10px 14px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 13px; color: var(--muted); }
+  .sync-bar .sync-status { flex: 1 1 260px; }
+  .sync-bar button { font: 500 13px var(--sans); border-radius: 8px; padding: 5px 12px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
+  .sync-bar button:disabled { opacity: .5; cursor: default; }
+  .review-box { margin-top: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .review-box label { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+  .review-box textarea { width: 100%; box-sizing: border-box; min-height: 160px; resize: vertical; font: 13px/1.5 var(--mono);
+    color: var(--fg); background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .review-box textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .review-box .confirm { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px;
+    border-radius: 8px; background: var(--high-bg); font-size: 13.5px; }
+  .review-box .confirm button { font: 500 13px var(--sans); border-radius: 8px; padding: 5px 11px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
+  footer { margin-top: 44px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); padding-top: 14px; }
+  a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (max-width: 600px) {
+    h1 { font-size: 22px; }
+    dl.what { grid-template-columns: 1fr; gap: 4px; }
+    dl.what dd { margin-bottom: 10px; }
+  }
+</style>
+
+<div class="layout">
+<nav class="side" aria-label="Review">
+  <div class="side-title">PR #1234</div>
+  <a href="https://github.com/example-org/storefront/pull/1234" target="_blank" rel="noopener">PR on GitHub</a>
+  <a href="https://github.com/example-org/storefront/pull/1234/files" target="_blank" rel="noopener">Diff</a>
+  <a href="https://linear.app/example-org/issue/SHOP-123" target="_blank" rel="noopener">SHOP-123</a>
+  <div class="side-title">On this page</div>
+  <a href="#background">Background</a>
+  <a href="#what">What it does</a>
+  <a href="#architecture">Architecture</a>
+  <a href="#bugbot">BugBot (1)</a>
+  <a href="#new">New findings (3)</a>
+  <a href="#people">People (0)</a>
+  <a href="#dropped">Dropped (1)</a>
+  <a href="#verdict">Verdict</a>
+</nav>
+<div class="wrap">
+  <h1>Move the event outbox into its own pack</h1>
+  <div class="meta">
+    <span>PR #1234</span><span>example-org/storefront</span><span>by example-author</span>
+    <span><code>shop-123-outbox-pack</code> → <code>main</code></span>
+    <span>+842 −517 · 34 files</span>
+    <span class="reviewed">Reviewed at <code>3f9c2e1</code></span>
+  </div>
+  <div class="links">
+    <a href="https://github.com/example-org/storefront/pull/1234" target="_blank" rel="noopener">PR on GitHub</a>
+    <a href="https://github.com/example-org/storefront/pull/1234/files" target="_blank" rel="noopener">Diff</a>
+    <a href="https://linear.app/example-org/issue/SHOP-123" target="_blank" rel="noopener">SHOP-123 (In Review)</a>
+  </div>
+  <h2 id="background">Background: how it works today</h2>
+  <p>When an order changes state (paid, refunded, cancelled), the app records it for billing in two steps. First, the code that changed the order writes a row to an <em>outbox</em> table, inside the same database transaction as its own change. Then a cron job that runs every minute reads those rows, oldest first within each stream, and hands each one to the billing handler for its event type. On main all of it (the writer, the table, the processor and the admin page) lives inside the billing pack, and the processor only knows how to call billing handlers.</p>
+  <p>A second path writes rows too: the <em>replay</em> task, which re-sends the history of orders created before billing existed. Those rows are marked as replays, so billing keeps their original dates and reports can tell them apart from live activity.</p>
+
+  <h3 class="terms-title">Key terms</h3>
+  <dl class="terms">
+    <dt>Outbox</dt>
+    <dd>The queue table between "order changed" and "billing recorded it". Writing the row in the same transaction as the change means billing never misses an event and never sees one for a change that rolled back. Written through <a class="path" href="https://github.com/example-org/storefront/blob/1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b/packs/billing/app/public/billing/outbox_writer.rb#L40" target="_blank" rel="noopener">Billing::OutboxWriter.enqueue!</a>.</dd>
+    <dt>Stream</dt>
+    <dd>Rows that share a <code>stream_key</code>, such as <code>order:42</code>, process strictly in order. The oldest unprocessed row is the stream's <em>head</em>; if it is failing, everything behind it waits.</dd>
+    <dt>Processor</dt>
+    <dd>The <code>outbox:process</code> cron, every minute. It releases expired holds, then locks each stream's head row and calls the handler named after its event type. On main: <a class="path" href="https://github.com/example-org/storefront/blob/1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b/packs/billing/app/services/billing/outbox_processor.rb#L22" target="_blank" rel="noopener">outbox_processor.rb:22</a>.</dd>
+    <dt>Replay origin</dt>
+    <dd>The marker that says a row is a replay, not a live event. On main it is <code>replay: true</code> inside the row's payload, read by <a class="path" href="https://github.com/example-org/storefront/blob/1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b/packs/billing/app/models/billing/outbox.rb#L31" target="_blank" rel="noopener">Billing::Outbox#origin</a>; this PR adds a real <code>origin</code> column.</dd>
+    <dt>Compatibility view</dt>
+    <dd>A database view with the old table's name, so code still using the old name keeps working while old and new pods run side by side during a deploy.</dd>
+  </dl>
+
+  <h2 id="what">What it does</h2>
+  <dl class="what">
+    <dt>Problem</dt>
+    <dd><p>The outbox lives inside the billing pack, so billing is the only thing that can act on an order event. The shipping team needs the same events, and today there is nowhere for another pack to plug in.</p></dd>
+    <dt>Fix</dt>
+    <dd>
+      <p>The outbox becomes <code>packs/outbox</code>, a pack with no dependencies. The table <code>billing_outbox</code> is renamed <code>outbox_events</code>, and a <code>billing_outbox</code> view stays behind for pods still on the old code. A second migration adds an <code>origin</code> column.</p>
+      <p>Instead of calling billing handlers directly, <code>Outbox::Processor</code> hands each event to named subscribers (<code>subscribers.rb:18</code>). The host app subscribes billing through <code>Billing::Events</code> in <code>config/initializers/packs.rb</code>.</p>
+    </dd>
+    <dt>Watch out for</dt>
+    <dd><ul>
+      <li>A table rename runs while old pods are still live.</li>
+      <li>Older rows mark replays only in the payload.</li>
+      <li>Next PRs: shipping subscribes, then a migration drops the view.</li>
+    </ul></dd>
+  </dl>
+
+  <h2 id="architecture">Architecture</h2>
+  <figure>
+    <div class="diagram">
+      <h4>Before (main)</h4>
+      <svg viewBox="0 0 1130 250" role="img" aria-label="Before: the billing pack owns the writer, the billing_outbox table and the processor, which dispatches the row itself to the billing handlers.">
+        <defs>
+          <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+        </defs>
+        <g font-family="IBM Plex Sans, sans-serif" font-size="12.5" fill="currentColor" text-anchor="middle">
+          <rect x="20" y="40" width="140" height="50" rx="8" fill="var(--host)" stroke="var(--muted)"/>
+          <text x="90" y="62">Order services</text><text x="90" y="78" font-size="10.5" fill="var(--muted)">host app</text>
+          <rect x="210" y="40" width="140" height="50" rx="8" fill="var(--core)" stroke="var(--core-line)"/>
+          <text x="280" y="62">Billing::</text><text x="280" y="78">OutboxWriter</text>
+          <rect x="590" y="40" width="140" height="50" rx="2" fill="var(--core)" stroke="var(--core-line)"/>
+          <text x="660" y="62" font-family="IBM Plex Mono, monospace" font-size="12">billing_outbox</text><text x="660" y="78" font-size="10.5" fill="var(--muted)">table</text>
+          <rect x="400" y="165" width="140" height="50" rx="8" fill="var(--host)" stroke="var(--muted)"/>
+          <text x="470" y="186">cron · admin Run Now</text><text x="470" y="202" font-size="10.5" fill="var(--muted)">ReleaseHolds first</text>
+          <rect x="590" y="165" width="140" height="50" rx="8" fill="var(--core)" stroke="var(--core-line)"/>
+          <text x="660" y="186">Billing::</text><text x="660" y="202">OutboxProcessor</text>
+          <rect x="970" y="165" width="140" height="50" rx="8" fill="var(--core)" stroke="var(--core-line)"/>
+          <text x="1040" y="186">Registry →</text><text x="1040" y="202">billing handlers</text>
+        </g>
+        <g stroke="currentColor" stroke-width="1.4" fill="none" marker-end="url(#a1)">
+          <line x1="160" y1="65" x2="208" y2="65"/>
+          <line x1="350" y1="65" x2="588" y2="65"/>
+          <line x1="540" y1="190" x2="588" y2="190"/>
+          <line x1="660" y1="165" x2="660" y2="92"/>
+          <line x1="730" y1="190" x2="968" y2="190"/>
+        </g>
+        <g font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--muted)" text-anchor="middle">
+          <text x="185" y="57">enqueue!</text>
+          <text x="470" y="57">insert</text>
+          <text x="564" y="182">runs</text>
+          <text x="700" y="132">locks head</text>
+          <text x="850" y="182">dispatch(row)</text>
+          <text x="850" y="208">row.origin reads payload fallback</text>
+        </g>
+      </svg>
+    </div>
+    <div class="diagram">
+      <h4>After (this PR)</h4>
+      <svg viewBox="0 0 1130 360" role="img" aria-label="After: the billing writer hands rows to the new outbox pack, which owns the outbox_events table and the processor; the processor builds an event from raw columns and delivers it to subscribers, billing through Billing::Events and shipping next. Findings 1 to 3 are marked on the event build, the compatibility view and the admin Run Now action.">
+        <defs>
+          <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+        </defs>
+        <g font-family="IBM Plex Sans, sans-serif" font-size="12.5" fill="currentColor" text-anchor="middle">
+          <rect x="20" y="40" width="140" height="50" rx="8" fill="var(--host)" stroke="var(--muted)"/>
+          <text x="90" y="62">Order services</text><text x="90" y="78" font-size="10.5" fill="var(--muted)">unchanged</text>
+          <rect x="210" y="40" width="140" height="50" rx="8" fill="var(--core)" stroke="var(--core-line)"/>
+          <text x="280" y="62">Billing::</text><text x="280" y="78">OutboxWriter</text>
+          <rect x="400" y="40" width="140" height="50" rx="8" fill="var(--new)" stroke="var(--new-line)"/>
+          <text x="470" y="62">Outbox.enqueue!</text><text x="470" y="78" font-size="10.5" fill="var(--muted)">enqueue_many!</text>
+          <rect x="590" y="40" width="140" height="50" rx="2" fill="var(--new)" stroke="var(--new-line)"/>
+          <text x="660" y="62" font-family="IBM Plex Mono, monospace" font-size="12">outbox_events</text><text x="660" y="78" font-size="10.5" fill="var(--muted)">table, + origin</text>
+          <rect x="780" y="40" width="140" height="50" rx="2" fill="none" stroke="var(--muted)" stroke-dasharray="5 4"/>
+          <text x="850" y="62" font-family="IBM Plex Mono, monospace" font-size="12">billing_outbox</text><text x="850" y="78" font-size="10.5" fill="var(--muted)">view for old pods</text>
+          <rect x="400" y="150" width="140" height="40" rx="8" fill="var(--host)" stroke="var(--muted)"/>
+          <text x="470" y="166">cron</text><text x="470" y="181" font-size="10.5" fill="var(--muted)">ReleaseHolds first</text>
+          <rect x="400" y="202" width="140" height="40" rx="8" fill="var(--new)" stroke="var(--new-line)"/>
+          <text x="470" y="218">admin Run Now</text><text x="470" y="233" font-size="10.5" fill="var(--muted)">no ReleaseHolds</text>
+          <rect x="590" y="165" width="140" height="50" rx="8" fill="var(--new)" stroke="var(--new-line)"/>
+          <text x="660" y="186">Outbox::</text><text x="660" y="202">Processor</text>
+          <rect x="780" y="165" width="140" height="50" rx="8" fill="var(--new)" stroke="var(--new-line)"/>
+          <text x="850" y="186">Subscribers</text><text x="850" y="202">.deliver</text>
+          <rect x="970" y="165" width="140" height="50" rx="8" fill="var(--core)" stroke="var(--core-line)"/>
+          <text x="1040" y="186">Billing::Events</text><text x="1040" y="202" font-size="10.5" fill="var(--muted)">subscribed in packs.rb</text>
+          <rect x="970" y="290" width="140" height="50" rx="8" fill="var(--core)" stroke="var(--core-line)"/>
+          <text x="1040" y="311">Registry →</text><text x="1040" y="327">billing handlers</text>
+          <rect x="780" y="290" width="140" height="50" rx="8" fill="none" stroke="var(--muted)" stroke-dasharray="5 4"/>
+          <text x="850" y="311">Shipping</text><text x="850" y="327" font-size="10.5" fill="var(--muted)">next PR</text>
+        </g>
+        <g stroke="currentColor" stroke-width="1.4" fill="none" marker-end="url(#a2)">
+          <line x1="160" y1="65" x2="208" y2="65"/>
+          <line x1="350" y1="65" x2="398" y2="65"/>
+          <line x1="540" y1="65" x2="588" y2="65"/>
+          <line x1="780" y1="65" x2="732" y2="65" stroke-dasharray="5 4"/>
+          <line x1="540" y1="170" x2="588" y2="182"/>
+          <line x1="540" y1="222" x2="588" y2="200"/>
+          <line x1="660" y1="165" x2="660" y2="92"/>
+          <line x1="730" y1="190" x2="778" y2="190"/>
+          <line x1="920" y1="190" x2="968" y2="190"/>
+          <line x1="1040" y1="215" x2="1040" y2="288"/>
+          <line x1="850" y1="215" x2="850" y2="288" stroke-dasharray="5 4"/>
+        </g>
+        <g font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--muted)" text-anchor="middle">
+          <text x="185" y="57">enqueue!</text>
+          <text x="375" y="57">write_to</text>
+          <text x="565" y="57">insert</text>
+          <text x="756" y="57">SELECT *</text>
+          <text x="700" y="132">locks head</text>
+          <text x="755" y="182">event</text>
+          <text x="945" y="182">call</text>
+          <text x="1068" y="256">dispatch</text>
+          <text x="882" y="256">call</text>
+        </g>
+        <g font-family="IBM Plex Mono, monospace" font-size="11" font-weight="600" text-anchor="middle">
+          <circle cx="755" cy="210" r="10" fill="var(--high)"/><text x="755" y="214" fill="#fff">1</text>
+          <circle cx="920" cy="40" r="10" fill="var(--med)"/><text x="920" y="44" fill="#fff">2</text>
+          <circle cx="540" cy="202" r="10" fill="var(--med)"/><text x="540" y="206" fill="#fff">3</text>
+        </g>
+      </svg>
+    </div>
+    <div class="legend"><span class="lg-host">host app</span><span class="lg-core">billing pack</span><span class="lg-new">new outbox pack</span><span class="lg-risk">finding number</span></div>
+    <figcaption>Before, the processor handed the <code>Billing::Outbox</code> row itself to the handlers, so <code>row.origin</code> could fall back to the payload. After, the processor builds an <code>Outbox::Event</code> from raw columns (1), old pods go through a view that has no primary key, so the old cron errors until it's on the new image (2), and the admin button skips the hold release the cron still does (3).</figcaption>
+  </figure>
+
+  <div class="sync-bar"><span class="sync-status" role="status">GitHub threads: loading…</span><button type="button" class="sync-btn">Sync GitHub threads</button></div>
+
+  <h2 id="bugbot">Already raised by BugBot <span class="count">1</span></h2>
+
+  <article class="finding waiting" data-card="replay-origin-dropped-on-dispatch" data-source="bugbot">
+    <header>
+      <span class="num">1</span><span class="pill sev-high">High</span><span class="tag">Still valid</span><span class="tag">open</span><span class="tag">also found by /code-review</span>
+      <h3 data-wait-label="BugBot">Replay origin dropped on dispatch</h3>
+      <div class="post-actions ask"><button type="button" class="primary" data-ask="send">Go deeper</button><button type="button" data-ask="copy">Copy prompt</button><button type="button" data-ignore>Ignore</button><button type="button" data-expand>Show</button><span class="post-status" role="status"></span></div>
+    </header>
+    <div class="field plain"><b>In plain words</b><ul>
+      <li><strong>What the code does:</strong> when the queue processes a replayed event, it should mark it as a replay, so billing keeps its original date.</li>
+      <li><strong>What's wrong:</strong> older replayed events keep that mark inside the event's data, and the new code only looks at the new column, so it misses it.</li>
+      <li><strong>Example:</strong> a replay queued before the deploy runs after it; billing records it as if it happened today, and reports count old history as new revenue.</li>
+      <li><strong>Breaks anything today?:</strong> yes, once this ships, for replayed events still waiting in the queue during the deploy.</li>
+      <li><strong>Fix:</strong> when building the event, fall back to the old mark if the new column is empty; later, copy the old mark into the new column.</li>
+    </ul></div>
+    <details class="tech"><summary>Technical detail</summary>
+    <a class="path" href="https://github.com/example-org/storefront/blob/3f9c2e1a7b5d4c8e9f0a1b2c3d4e5f6a7b8c9d0e/packs/outbox/app/services/outbox/processor.rb#L88-L90" target="_blank" rel="noopener">packs/outbox/app/services/outbox/processor.rb:88</a>
+    · <a href="https://github.com/example-org/storefront/pull/1234#discussion_r1000000001" target="_blank" rel="noopener">BugBot thread</a>
+<pre>def self.event_for(row)
+  Event.new(**row.attributes.symbolize_keys.slice(*Event.members))
+end</pre>
+    <div class="field"><b>What breaks</b><p>This copies the raw <code>origin</code> column. Rows written before the deploy, and rows old pods write through the view, mark replays only with <code>replay: true</code> in the payload. <code>Billing::Events</code> passes the event to <code>Registry.dispatch</code>, which reads <code>origin: event.origin</code>, and that is nil for these rows, so the handlers treat them as live.</p></div>
+    <div class="field"><b>Related code</b><p>On main the processor passed the <code>Billing::Outbox</code> record itself, so this fallback ran (<a class="path" href="https://github.com/example-org/storefront/blob/1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b/packs/billing/app/models/billing/outbox.rb#L31-L32" target="_blank" rel="noopener">billing/outbox.rb:31</a>):</p>
+<pre>def origin
+  self[:origin] || (payload&amp;.dig("replay") ? "replay" : nil)</pre></div>
+    <div class="field"><b>Possible fix</b><p>Put the same fallback in <code>event_for</code>:</p>
+<pre>attrs = row.attributes.symbolize_keys.slice(*Event.members)
+attrs[:origin] ||= "replay" if row.payload&amp;.dig("replay")
+Event.new(**attrs)</pre>
+      <p>Then, after the rollout, backfill the column in a follow-up migration.</p></div>
+    </details>
+    <div class="gh-thread" data-thread="bugbot-origin" hidden></div>
+  </article>
+
+  <h2 id="new">New findings from /code-review <span class="count">3</span></h2>
+
+  <article class="finding" data-card="the-compatibility-view-has-no-primary-key">
+    <header>
+      <span class="num" style="background: var(--med)">2</span><span class="pill sev-med">Medium</span><span class="tag">Confirmed in dev</span><span class="tag">self-heals</span>
+      <h3>The billing_outbox view has no primary key, so the old cron fails for a few minutes during the deploy</h3>
+      <div class="post-actions ask"><button type="button" class="primary" data-ask="send">Go deeper</button><button type="button" data-ask="copy">Copy prompt</button><button type="button" data-ignore>Ignore</button><button type="button" data-expand hidden>Show</button><span class="post-status" role="status"></span></div>
+    </header>
+    <div class="field plain"><b>In plain words</b><ul>
+      <li><strong>What the code does:</strong> during the deploy, the old code keeps using the old table name, which now points to a view (a saved query that looks like a table).</li>
+      <li><strong>What's wrong:</strong> a view has no primary key, so freshly started old-code processes can't look rows up by id.</li>
+      <li><strong>Example:</strong> the every-minute job starts on the old code mid-deploy and crashes on its first row, every minute, until the deploy finishes.</li>
+      <li><strong>Breaks anything today?:</strong> only for a few minutes per deploy, and nothing is recorded wrongly; it recovers on its own.</li>
+      <li><strong>Fix:</strong> tell the old model its primary key is <code>id</code> in a tiny PR shipped first, or note the expected errors in the PR description.</li>
+    </ul></div>
+    <details class="tech"><summary>Technical detail</summary>
+    <a class="path" href="https://github.com/example-org/storefront/blob/3f9c2e1a7b5d4c8e9f0a1b2c3d4e5f6a7b8c9d0e/db/migrate/20260101120000_rename_billing_outbox_to_outbox_events.rb#L5" target="_blank" rel="noopener">db/migrate/20260101120000_rename_billing_outbox_to_outbox_events.rb:5</a>
+<pre>VIEW = "CREATE OR REPLACE VIEW billing_outbox AS SELECT * FROM outbox_events"</pre>
+    <div class="field"><b>What breaks</b><p>Rails isn't told which column is the primary key; on first use it asks the database for the table's primary index and caches the answer. The old <code>Billing::Outbox</code> sets only <code>self.table_name</code>. After the migration that name is a view with no indexes, so any old-code process that boots fresh decides the model has no primary key, and <code>.first</code> raises <code>MissingRequiredOrderError</code>. The run rolls back, so nothing is half-recorded.</p></div>
+    <div class="field"><b>Verified in dev</b><p>A throwaway table plus a view on it, a model pointed at the view, the same calls the old processor makes, then both dropped:</p>
+<pre>primary_key on view: nil
+.first  -&gt; ActiveRecord::MissingRequiredOrderError
+with self.primary_key = "id": ok</pre></div>
+    <div class="field"><b>Possible fix</b><p>Option A, recommended: a one-line PR deployed before this one:</p>
+<pre># packs/billing/app/models/billing/outbox.rb
+self.primary_key = "id"</pre>
+      <p>Option B: note in the PR description that the cron errors for a few minutes during the deploy and recovers on its own.</p></div>
+    </details>
+    <div class="post" data-path="db/migrate/20260101120000_rename_billing_outbox_to_outbox_events.rb" data-line="5">
+      <label for="post-view-pk">Comment for the PR</label>
+      <textarea id="post-view-pk" maxlength="3000">Heads-up on the deploy window: the `billing_outbox` view has no primary key, and the old `Billing::Outbox` never sets `self.primary_key`, so old-image processes that boot after this migration resolve it to nil and `.first` raises `MissingRequiredOrderError`. Nothing gets recorded wrongly, it just errors for a few minutes and recovers. (I reproduced this against a view in dev.)
+
+Could we ship `self.primary_key = "id"` on `Billing::Outbox` in a small PR first? Or a note in the description so the failed cron runs don't look like an incident.</textarea>
+      <div class="post-actions"><button type="button" class="primary" data-act="post">Post to PR</button><button type="button" data-act="copy">Copy</button><a href="https://github.com/example-org/storefront/pull/1234/files" target="_blank" rel="noopener">Open diff</a><span class="post-status" role="status"></span></div>
+      <div class="gh-thread" hidden></div>
+    </div>
+  </article>
+
+  <article class="finding" data-card="admin-run-now-no-longer-releases-holds">
+    <header>
+      <span class="num" style="background: var(--med)">3</span><span class="pill sev-low">Low</span><span class="tag">Confirmed</span>
+      <h3>Admin "Run Outbox Now" no longer releases expired holds first</h3>
+      <div class="post-actions ask"><button type="button" class="primary" data-ask="send">Go deeper</button><button type="button" data-ask="copy">Copy prompt</button><button type="button" data-ignore>Ignore</button><button type="button" data-expand hidden>Show</button><span class="post-status" role="status"></span></div>
+    </header>
+    <div class="field plain"><b>In plain words</b><ul>
+      <li><strong>What the code does:</strong> admins have a Run Outbox Now button that processes the queue right away, usually after a fix.</li>
+      <li><strong>What's wrong:</strong> it used to release expired holds first, like the scheduled job does; the PR dropped that step.</li>
+      <li><strong>Example:</strong> an admin presses it after a fix, but events waiting on a hold stay stuck until the scheduled job runs a minute later.</li>
+      <li><strong>Breaks anything today?:</strong> no real harm: a delay of up to a minute.</li>
+      <li><strong>Fix:</strong> ask whether it was intentional; if not, let the host app run the release step before processing.</li>
+    </ul></div>
+    <details class="tech"><summary>Technical detail</summary>
+    <a class="path" href="https://github.com/example-org/storefront/blob/3f9c2e1a7b5d4c8e9f0a1b2c3d4e5f6a7b8c9d0e/packs/outbox/app/admin/outbox_events.rb#L12-L14" target="_blank" rel="noopener">packs/outbox/app/admin/outbox_events.rb:12</a>
+<pre>collection_action :run_now, method: :post do
+  authorize! :run_now, Outbox::Record
+  result = Outbox.process</pre>
+    <div class="field"><b>Possible fix</b><p>The pack can't name billing, but the admin page is loaded by the host, so the host can register a "before run" hook that calls <code>ReleaseHolds</code>.</p></div>
+    </details>
+    <div class="post" data-path="packs/outbox/app/admin/outbox_events.rb" data-line="14">
+      <label for="post-run-now">Comment for the PR</label>
+      <textarea id="post-run-now" maxlength="3000">Run Outbox Now used to call `Billing::ReleaseHolds` before draining, same as the cron. Without it, clicking the button after a fix leaves hold-dependent streams stuck until the next cron tick. Was dropping it intentional? If not, the host could register a before-run hook, since the pack can't name billing.</textarea>
+      <div class="post-actions"><button type="button" class="primary" data-act="post">Post to PR</button><button type="button" data-act="copy">Copy</button><a href="https://github.com/example-org/storefront/pull/1234/files" target="_blank" rel="noopener">Open diff</a><span class="post-status" role="status"></span></div>
+      <div class="gh-thread" hidden></div>
+    </div>
+  </article>
+
+  <article class="finding" data-card="the-is-this-row-due-rule-now-exists-twice">
+    <header>
+      <span class="pill sev-low">Low</span><span class="tag">Confirmed</span>
+      <h3>The "is this row due" rule now exists twice</h3>
+      <div class="post-actions ask"><button type="button" class="primary" data-ask="send">Go deeper</button><button type="button" data-ask="copy">Copy prompt</button><button type="button" data-ignore>Ignore</button><button type="button" data-expand hidden>Show</button><span class="post-status" role="status"></span></div>
+    </header>
+    <div class="field plain"><b>In plain words</b><ul>
+      <li><strong>What the code does:</strong> before processing a queued event, the code checks it's due: its retry time has passed.</li>
+      <li><strong>What's wrong:</strong> the same check is written in the processor and in the model, and the model's copy is never used.</li>
+      <li><strong>Example:</strong> someone changes the rule in one place; the two copies disagree and some events get skipped.</li>
+      <li><strong>Breaks anything today?:</strong> no, both copies agree.</li>
+      <li><strong>Fix:</strong> use the model's <code>due?</code> and delete the copy.</li>
+    </ul></div>
+    <details class="tech"><summary>Technical detail</summary>
+    <a class="path" href="https://github.com/example-org/storefront/blob/3f9c2e1a7b5d4c8e9f0a1b2c3d4e5f6a7b8c9d0e/packs/outbox/app/services/outbox/processor.rb#L70-L72" target="_blank" rel="noopener">packs/outbox/app/services/outbox/processor.rb:70</a>
+<pre>def self.due?(row)
+  row.next_retry_at.nil? || row.next_retry_at &lt;= Time.current
+end</pre>
+    <div class="field"><b>Related code</b><p><a class="path" href="https://github.com/example-org/storefront/blob/3f9c2e1a7b5d4c8e9f0a1b2c3d4e5f6a7b8c9d0e/packs/outbox/app/models/outbox/record.rb#L40-L42" target="_blank" rel="noopener">outbox/record.rb:40</a> defines the same <code>due?</code>, which nothing calls.</p></div>
+    <div class="field"><b>Possible fix</b><p>Have the processor call <code>row.due?</code> and delete the private copy.</p></div>
+    </details>
+    <div class="post" data-path="packs/outbox/app/services/outbox/processor.rb" data-line="70">
+      <label for="post-due">Comment for the PR</label>
+      <textarea id="post-due" maxlength="3000">`Processor.due?` duplicates `Outbox::Record#due?` (record.rb:40), which nothing calls. Could the processor call `row.due?` and drop this copy, so the rule lives in one place?</textarea>
+      <div class="post-actions"><button type="button" class="primary" data-act="post">Post to PR</button><button type="button" data-act="copy">Copy</button><a href="https://github.com/example-org/storefront/pull/1234/files" target="_blank" rel="noopener">Open diff</a><span class="post-status" role="status"></span></div>
+      <div class="gh-thread" hidden></div>
+    </div>
+  </article>
+
+  <h2 id="people">Already raised by people <span class="count">0</span></h2>
+  <p class="none">None. No human reviews or comments yet.</p>
+
+  <h2 id="dropped">Dropped <span class="count">1</span></h2>
+  <details>
+    <summary>1 /code-review finding rejected after checking the code</summary>
+    <ul>
+      <li><strong>"Outbox models use a separate database connection, so enqueue isn't atomic with the host change."</strong> Wrong. <code>Outbox::ApplicationRecord &lt; ActiveRecord::Base</code> shares the primary connection pool, so the outbox row commits in the same transaction as the order change.</li>
+    </ul>
+  </details>
+
+  <h2 id="verdict">Verdict</h2>
+  <div class="verdict"><strong>Blocking.</strong> BugBot's replay-origin finding (1) is real and silently records replayed history as live activity. Fix it before merge. The view's missing primary key (2) only makes the old cron fail for a few minutes during the deploy: worth a one-line PR first or a note in the description, not a blocker. The rest is cleanup.</div>
+
+  <div class="review-box" data-blocking="true">
+    <label for="review-body">Submit your review on GitHub</label>
+    <textarea id="review-body" maxlength="3000">One thing to fix before this can go in: the replay origin from BugBot's thread. `event_for` builds the event from the raw `origin` column, so rows that only carry `replay: true` in the payload record as live activity. Falling back to the payload in `event_for`, plus a follow-up migration that backfills the column, fixes it.
+
+Not blocking: the `billing_outbox` view has no primary key, so the old cron errors for a few minutes during the deploy and then recovers. A small PR with `self.primary_key = "id"` first, or a note in the description, would cover it.
+
+The other notes are minor cleanups.</textarea>
+    <div class="post-actions">
+      <button type="button" data-event="REQUEST_CHANGES" class="primary">Request changes</button>
+      <button type="button" data-event="COMMENT">Comment</button>
+      <button type="button" data-event="APPROVE">Approve</button>
+      <span class="post-status" role="status"></span>
+    </div>
+    <div class="confirm" hidden>
+      <span>This review is marked blocking. Approve anyway?</span>
+      <button type="button" data-confirm="yes">Yes, approve</button>
+      <button type="button" data-confirm="no">Cancel</button>
+    </div>
+  </div>
+
+  <footer>Reviewed head <code>3f9c2e1</code> · /code-review medium · 1 Jan 2026 · Nothing goes to GitHub unless you press Post to PR.</footer>
+</div>
+</div>
+
+<script>
+// The only per-PR values in this page's scripts. Everything below reads REVIEW.
+const REVIEW = {
+  repo: "example-org/storefront",
+  number: 1234,
+  commit: "3f9c2e1a7b5d4c8e9f0a1b2c3d4e5f6a7b8c9d0e",
+  branch: "shop-123-outbox-pack",
+  page: "https://claude.ai/artifact/EXAMPLE",
+  source: "~/pr-review/reviews/storefront-1234.html",
+  me: "your-github-login",
+  bugbot: ["cursor", "cursor[bot]"],
+};
+(function () {
+  const PR = REVIEW;
+  const boxes = Array.from(document.querySelectorAll(".post"));
+  const sentKey = box => "posted:" + PR.number + ":" + box.querySelector("textarea").id;
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { console.error(e); } },
+  };
+  const REASONS = {
+    writers_only: "Only editors of this page can post from it. Use Copy instead.",
+    no_session: "No Claude session is listening right now. Use Copy, or open the review session in Claude Code.",
+    off: "Posting from this page isn't available here. Use Copy instead.",
+  };
+  let comments = null;
+
+  function setStatus(box, text, kind) {
+    const el = box.querySelector(".post-status");
+    el.textContent = text;
+    el.className = "post-status" + (kind ? " " + kind : "");
+  }
+
+  function message(box) {
+    const text = box.querySelector("textarea").value.trim();
+    return [
+      "Post this to GitHub PR " + PR.repo + "#" + PR.number + " as an inline review comment.",
+      "path: " + box.dataset.path,
+      box.dataset.startLine ? "start_line: " + box.dataset.startLine : "",
+      "line: " + box.dataset.line,
+      "commit: " + PR.commit,
+      "If that line is not in the PR diff, post it as a general PR comment and say so.",
+      "Post the text below exactly as written, nothing added.",
+      "---",
+      text,
+    ].filter(line => line !== "").join("\n");
+  }
+
+  async function refreshAvailability() {
+    if (!comments) return;
+    let state = "off";
+    try { state = await comments.canSendToClaude(); } catch (e) { console.error(e); }
+    boxes.forEach(box => {
+      if (store.get(sentKey(box))) return;
+      const btn = box.querySelector('[data-act="post"]');
+      btn.disabled = state !== "available";
+      if (state !== "available") setStatus(box, REASONS[state] || REASONS.off);
+      else setStatus(box, "");
+    });
+  }
+
+  async function post(box, btn) {
+    const text = box.querySelector("textarea").value.trim();
+    if (!text) { setStatus(box, "Write the comment first.", "err"); return; }
+    if (!comments) { setStatus(box, REASONS.off, "err"); return; }
+    btn.disabled = true;
+    setStatus(box, "Sending to Claude…");
+    try {
+      const anchor = await comments.anchorFor(box);
+      await comments.sendToClaude({ anchor, text: message(box) });
+      store.set(sentKey(box), "1");
+      btn.textContent = "Sent";
+      setStatus(box, "Sent. Claude posts it on the PR and replies in this comment thread with the link.", "ok");
+    } catch (error) {
+      console.error(error);
+      const code = error && error.code;
+      if (code === "consent_required") setStatus(box, "Not posted: allow comments from this page, then press Post again.", "err");
+      else if (code === "forbidden") setStatus(box, "Posting from this page is off for you. Use Copy instead.", "err");
+      else if (code === "claude_unavailable") setStatus(box, REASONS.no_session + " Nothing was posted.", "err");
+      else if (code === "rate_limited") setStatus(box, "Too many sends in a row. Wait a minute, then press Post again.", "err");
+      else setStatus(box, "Not sent (" + (code || "error") + "). Check the comment panel before trying again, it may have gone through.", "err");
+      btn.disabled = code === "forbidden";
+      if (code !== "forbidden") btn.disabled = false;
+    }
+  }
+
+  async function copy(box, btn) {
+    const area = box.querySelector("textarea");
+    try {
+      await navigator.clipboard.writeText(area.value);
+      setStatus(box, "Copied. Paste it on the PR at " + box.dataset.path + ":" + box.dataset.line + ".", "ok");
+    } catch (error) {
+      console.error(error);
+      area.focus();
+      area.select();
+      setStatus(box, "Selected. Press Cmd+C to copy.");
+    }
+  }
+
+  boxes.forEach(box => {
+    const postBtn = box.querySelector('[data-act="post"]');
+    if (store.get(sentKey(box))) {
+      postBtn.disabled = true;
+      postBtn.textContent = "Sent";
+      setStatus(box, "Already sent to Claude from this browser.", "ok");
+    }
+    postBtn.addEventListener("click", () => post(box, postBtn));
+    box.querySelector('[data-act="copy"]').addEventListener("click", e => copy(box, e.currentTarget));
+  });
+
+  if (window.claude && window.claude.use) {
+    window.claude.use("comments").then(ns => {
+      comments = ns;
+      if (!ns) { boxes.forEach(box => { if (!store.get(sentKey(box))) { box.querySelector('[data-act="post"]').disabled = true; setStatus(box, REASONS.off); } }); return; }
+      refreshAvailability();
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshAvailability(); });
+    }).catch(error => console.error(error));
+  } else {
+    boxes.forEach(box => { box.querySelector('[data-act="post"]').disabled = true; setStatus(box, REASONS.off); });
+  }
+})();
+
+(function () {
+  const PR = REVIEW;
+  const text = el => (el ? el.textContent.replace(/\s+/g, " ").trim() : "");
+
+  function promptFor(card) {
+    const plain = card.querySelector(".field.plain ul");
+    const pathLink = card.querySelector("a.path");
+    const tags = Array.from(card.querySelectorAll("header .pill, header .tag")).map(text).join(", ");
+    return [
+      "Go deeper on this finding from my /custom-code-review of PR " + PR.repo + "#" + PR.number + ". I've read the plain summary and want to see how it really works.",
+      "",
+      "Finding: " + text(card.querySelector("h3")) + (tags ? " (" + tags + ")" : ""),
+      pathLink ? "Where: " + text(pathLink) + " (" + pathLink.href + ")" : "",
+      plain ? "Plain summary on the card: " + Array.from(plain.querySelectorAll("li")).map(text).join(" ") : "",
+      "",
+      "Verify it first: read the code at the reviewed commit " + PR.commit + " (git fetch origin " + PR.branch + ", then git show \"" + PR.commit + ":<path>\") and on master, and test the claim if it can be tested (a Rails probe in the dev container, callers, deploy scripts).",
+      "Then explain, still in plain language with short sections and any term defined: how this part works today, what the PR changes, a step-by-step example of it going wrong with the real code, whether you agree (and whether the severity should change), and the fix with code, including any spec changes it forces.",
+      "",
+      "Update this finding's card on my review page " + PR.page + " (source file " + PR.source + "): put the verified detail in its Technical detail section (What breaks, Related code with links, Verified with probe output, Possible fix), fix the severity tag and the In plain words bullets if checking changed them, add the \"explained\" tag, and republish.",
+    ].filter((line, i, all) => line !== "" || all[i - 1] !== "").join("\n");
+  }
+
+  let comments = null;
+  const sendButtons = Array.from(document.querySelectorAll('[data-ask="send"]'));
+
+  async function refreshAsk() {
+    let state = "off";
+    try { state = comments ? await comments.canSendToClaude() : "off"; } catch (e) { console.error(e); }
+    sendButtons.forEach(b => {
+      if (b.dataset.asked) return;
+      b.disabled = state !== "available";
+      b.title = state === "available" ? "" : "No Claude session is watching this page. Use Copy prompt instead.";
+    });
+  }
+
+  sendButtons.forEach(btn => {
+    const card = btn.closest("article.finding");
+    const status = btn.parentElement.querySelector(".post-status");
+    btn.addEventListener("click", async () => {
+      if (!comments) return;
+      btn.disabled = true;
+      status.textContent = "Sending to Claude…";
+      status.className = "post-status";
+      try {
+        const anchor = await comments.anchorFor(card.querySelector("header"));
+        const prompt = promptFor(card) + "\nReply in this comment thread with the explanation (keep it under 4,000 characters).";
+        await comments.sendToClaude({ anchor, text: prompt.slice(0, 3900) });
+        btn.dataset.asked = "1";
+        btn.textContent = "Asked";
+        status.textContent = "Sent. The answer arrives in the comment thread here, and the card updates.";
+        status.className = "post-status ok";
+      } catch (error) {
+        console.error(error);
+        const code = error && error.code;
+        status.textContent = code === "claude_unavailable"
+          ? "No Claude session is listening. Use Copy prompt and paste it in Claude Code."
+          : code === "consent_required" ? "Allow comments from this page, then press Ask Claude again."
+          : "Not sent (" + (code || "error") + "). Use Copy prompt instead.";
+        status.className = "post-status err";
+      } finally {
+        refreshAsk();
+      }
+    });
+  });
+
+  sendButtons.forEach(b => { b.disabled = true; });
+  if (window.claude && window.claude.use) {
+    window.claude.use("comments").then(ns => { comments = ns; refreshAsk(); }).catch(error => console.error(error));
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshAsk(); });
+  }
+
+  document.querySelectorAll('[data-ask="copy"]').forEach(btn => {
+    const card = btn.closest("article.finding");
+    const row = btn.parentElement;
+    const status = row.querySelector(".post-status");
+    btn.addEventListener("click", async () => {
+      const prompt = promptFor(card);
+      try {
+        await navigator.clipboard.writeText(prompt);
+        status.textContent = "Copied. Paste it in Claude Code.";
+        status.className = "post-status ok";
+      } catch (error) {
+        console.error(error);
+        let area = row.querySelector("textarea");
+        if (!area) {
+          area = document.createElement("textarea");
+          area.readOnly = true;
+          area.setAttribute("aria-label", "Prompt to copy");
+          row.append(area);
+        }
+        area.value = prompt;
+        area.focus();
+        area.select();
+        status.textContent = "Selected below. Press Cmd+C to copy.";
+        status.className = "post-status";
+      }
+    });
+  });
+})();
+
+(function () {
+  const PR = REVIEW;
+  const box = document.querySelector(".review-box");
+  if (!box) return;
+  const buttons = Array.from(box.querySelectorAll("[data-event]"));
+  const statusEl = box.querySelector(".post-status");
+  const confirmEl = box.querySelector(".confirm");
+  const LABELS = { APPROVE: "Approved", REQUEST_CHANGES: "Changes requested", COMMENT: "Commented" };
+  const sentKey = "reviewed:" + PR.number + ":" + PR.commit;
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { console.error(e); } },
+  };
+  let comments = null;
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.className = "post-status" + (kind ? " " + kind : "");
+  }
+  function setDisabled(on) { buttons.forEach(b => { b.disabled = on; }); }
+
+  function message(event, body) {
+    return [
+      "Submit a GitHub review on PR " + PR.repo + "#" + PR.number + ".",
+      "event: " + event,
+      "commit: " + PR.commit,
+      "Use the text below as the review body exactly as written, nothing added." + (event === "APPROVE" ? " It may be empty." : ""),
+      "---",
+      body,
+    ].join("\n");
+  }
+
+  async function send(event) {
+    const body = box.querySelector("textarea").value.trim();
+    if (event !== "APPROVE" && !body) { setStatus("GitHub needs a summary for this review. Write one first.", "err"); return; }
+    if (!comments) { setStatus("Submitting from this page isn't available here.", "err"); return; }
+    setDisabled(true);
+    setStatus("Sending to Claude…");
+    try {
+      const anchor = await comments.anchorFor(box);
+      await comments.sendToClaude({ anchor, text: message(event, body) });
+      store.set(sentKey, event);
+      setStatus("Sent: " + LABELS[event] + ". Claude submits it on GitHub and replies in this comment thread with the link.", "ok");
+    } catch (error) {
+      console.error(error);
+      const code = error && error.code;
+      if (code === "consent_required") setStatus("Not sent: allow comments from this page, then press again.", "err");
+      else if (code === "forbidden") setStatus("Submitting from this page is off for you. Use GitHub directly.", "err");
+      else if (code === "claude_unavailable") setStatus("No Claude session is listening right now. Nothing was sent.", "err");
+      else if (code === "rate_limited") setStatus("Too many sends in a row. Wait a minute, then try again.", "err");
+      else setStatus("Not sent (" + (code || "error") + "). Check the comment panel before trying again, it may have gone through.", "err");
+      setDisabled(code === "forbidden");
+    }
+  }
+
+  buttons.forEach(btn => btn.addEventListener("click", () => {
+    const event = btn.dataset.event;
+    if (event === "APPROVE" && box.dataset.blocking === "true") {
+      confirmEl.hidden = false;
+      confirmEl.querySelector('[data-confirm="yes"]').focus();
+      return;
+    }
+    send(event);
+  }));
+  confirmEl.querySelector('[data-confirm="yes"]').addEventListener("click", () => { confirmEl.hidden = true; send("APPROVE"); });
+  confirmEl.querySelector('[data-confirm="no"]').addEventListener("click", () => { confirmEl.hidden = true; setStatus(""); });
+
+  const previous = store.get(sentKey);
+  if (previous) setStatus("Already sent from this browser for this commit: " + (LABELS[previous] || previous) + ".", "ok");
+
+  async function refresh() {
+    let state = "off";
+    try { state = comments ? await comments.canSendToClaude() : "off"; } catch (e) { console.error(e); }
+    setDisabled(state !== "available");
+    if (state === "no_session") setStatus("No Claude session is listening right now. Open the review session in Claude Code, or review on GitHub.");
+    else if (state !== "available") setStatus("Submitting from this page isn't available here. Review on GitHub.");
+    else if (!previous) setStatus("");
+  }
+
+  setDisabled(true);
+  if (window.claude && window.claude.use) {
+    window.claude.use("comments").then(ns => {
+      comments = ns;
+      refresh();
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+    }).catch(error => console.error(error));
+  } else {
+    setStatus("Submitting from this page isn't available here. Review on GitHub.");
+  }
+})();
+(function () {
+  const PR = REVIEW;
+  const syncStatus = document.querySelector(".sync-status");
+  const syncBtn = document.querySelector(".sync-btn");
+  const containers = Array.from(document.querySelectorAll(".gh-thread"));
+  const keyOf = el => el.dataset.thread || (el.closest(".post") && el.closest(".post").querySelector("textarea").id);
+  let comments = null;
+  let latestSync = null;
+
+  function ago(iso) {
+    const mins = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
+    if (mins < 60) return mins + "m ago";
+    if (mins < 1440) return Math.round(mins / 60) + "h ago";
+    return Math.round(mins / 1440) + "d ago";
+  }
+
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  function hunkBlock(doc) {
+    const wrap = el("div", "gh-hunk");
+    const where = el("div", "gh-hunk-path");
+    where.append(el("code", null, doc.path || ""), document.createTextNode(doc.subject === "file" ? " · whole file" : doc.line ? " · Line " + doc.line : ""));
+    wrap.append(where);
+    const lines = (doc.hunk || "").split("\n").filter(l => l.length);
+    if (!lines.length) return wrap;
+    const code = el("div", "gh-hunk-code");
+    let n = doc.line || 0;
+    const numbers = lines.map(() => null);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (lines[i][0] !== "-") { numbers[i] = n > 0 ? n : null; n -= 1; }
+    }
+    lines.forEach((line, i) => {
+      const kind = line[0] === "+" ? "add" : line[0] === "-" ? "del" : "ctx";
+      const row = el("div", "gh-line " + kind);
+      row.append(el("span", "gh-num", numbers[i] == null ? "" : String(numbers[i])), el("span", "gh-sign", kind === "ctx" ? " " : line[0]), el("span", "gh-src", line.slice(1)));
+      code.append(row);
+    });
+    wrap.append(code);
+    return wrap;
+  }
+
+  function render(container, doc) {
+    container.replaceChildren();
+    if (!doc) { container.hidden = true; return; }
+    const head = el("div", "gh-head");
+    head.append(el("strong", null, "GitHub thread"));
+    head.append(el("span", "gh-state " + (doc.resolved ? "resolved" : "open"), doc.resolved ? "resolved" : "open"));
+    const n = (doc.comments || []).length;
+    head.append(el("span", null, n + (n === 1 ? " comment" : " comments") + (doc.outdated ? " · outdated" : "")));
+    const link = el("a", null, "Open on GitHub");
+    link.href = doc.url; link.target = "_blank"; link.rel = "noopener";
+    head.append(link);
+    container.append(head);
+    container.append(hunkBlock(doc));
+    (doc.comments || []).forEach(c => {
+      const item = el("div", "gh-comment" + (c.author === PR.me ? " mine" : ""));
+      const meta = el("div", "gh-meta");
+      meta.append(el("b", null, c.author === PR.me ? "you" : c.author), document.createTextNode(" · " + ago(c.at)));
+      item.append(meta, el("div", "gh-body", c.body));
+      container.append(item);
+    });
+    container.hidden = false;
+    const box = container.closest(".post");
+    if (box) {
+      const btn = box.querySelector('[data-act="post"]');
+      btn.disabled = true;
+      btn.textContent = "Posted";
+      const status = box.querySelector(".post-status");
+      status.textContent = "On GitHub. Replies appear in the thread below after a sync.";
+      status.className = "post-status ok";
+    }
+  }
+
+  const expanded = new Set();
+
+  function markWaiting(card, doc) {
+    if (!card) return;
+    const comments = (doc && doc.comments) || [];
+    const isBot = author => REVIEW.bugbot.includes(author) || /\[bot\]$/.test(author || "");
+    const mine = comments.some(c => c.author === PR.me);
+    const last = comments[comments.length - 1];
+    const resolved = Boolean(doc && doc.resolved);
+    const fromBugbot = card.dataset.source === "bugbot";
+    const lastIsMineOrBot = !last || last.author === PR.me || isBot(last.author);
+    const fixed = card.dataset.status === "fixed";
+    const quiet = fixed || (fromBugbot ? (resolved || lastIsMineOrBot) : mine && (resolved || (last && last.author === PR.me)));
+    const replied = (fromBugbot || mine) && !resolved && !lastIsMineOrBot;
+    card.classList.toggle("replied", Boolean(replied));
+    card.querySelector("h3").dataset.waitLabel = fixed ? "Fixed in " + (card.dataset.fixedIn || "a later commit")
+      : resolved ? "Resolved" : fromBugbot && !mine ? "BugBot" : "Commented, no reply yet";
+    const collapse = Boolean(quiet) && !expanded.has(card.dataset.card);
+    card.classList.toggle("waiting", collapse);
+    const btn = card.querySelector("[data-expand]");
+    btn.hidden = !quiet;
+    btn.textContent = collapse ? "Show" : "Collapse";
+    if (!btn.dataset.wired) {
+      btn.dataset.wired = "1";
+      btn.addEventListener("click", () => {
+        expanded.has(card.dataset.card) ? expanded.delete(card.dataset.card) : expanded.add(card.dataset.card);
+        markWaiting(card, card._threadDoc);
+      });
+    }
+    card._threadDoc = doc;
+  }
+  document.querySelectorAll('article.finding[data-source="bugbot"], article.finding[data-status="fixed"]').forEach(card => markWaiting(card, undefined));
+
+  function apply(snap) {
+    const byKey = {};
+    latestSync = null;
+    snap.docs.forEach(d => {
+      const data = d.data();
+      if (!data || !data.box) return;
+      byKey[data.box] = data;
+      if (data.synced_at && (!latestSync || data.synced_at > latestSync)) latestSync = data.synced_at;
+    });
+    containers.forEach(c => render(c, byKey[keyOf(c)]));
+    containers.forEach(c => markWaiting(c.closest("article.finding"), byKey[keyOf(c)]));
+    const count = Object.keys(byKey).length;
+    syncStatus.textContent = count
+      ? "GitHub threads: " + count + " followed" + (latestSync ? ", last synced " + ago(latestSync) : "") + "."
+      : "GitHub threads: none yet. Posting a comment starts one.";
+  }
+
+  async function refreshSync() {
+    let state = "off";
+    try { state = comments ? await comments.canSendToClaude() : "off"; } catch (e) { console.error(e); }
+    syncBtn.disabled = state !== "available";
+    syncBtn.title = state === "available" ? "" : "Needs a Claude session watching this page";
+  }
+
+  syncBtn.addEventListener("click", async () => {
+    if (!comments) return;
+    syncBtn.disabled = true;
+    try {
+      const anchor = await comments.anchorFor(syncBtn.parentElement);
+      await comments.sendToClaude({ anchor, text: "Sync the GitHub review threads of PR " + PR.repo + "#" + PR.number + " into this page's threads collection." });
+      syncStatus.textContent = "Sync requested. Threads update here when Claude is done.";
+    } catch (error) {
+      console.error(error);
+      const code = error && error.code;
+      syncStatus.textContent = code === "claude_unavailable"
+        ? "No Claude session is listening right now, so threads can't sync."
+        : "Sync not sent (" + (code || "error") + ").";
+    } finally {
+      refreshSync();
+    }
+  });
+
+  if (!(window.claude && window.claude.use)) {
+    syncStatus.textContent = "GitHub threads aren't available in this view.";
+    syncBtn.disabled = true;
+    return;
+  }
+  syncBtn.disabled = true;
+  window.claude.use("db").then(db => {
+    if (!db) { syncStatus.textContent = "GitHub threads aren't available in this view."; return; }
+    const timer = setTimeout(() => { syncStatus.textContent = "GitHub threads can't be reached yet; they may be out of date."; }, 10000);
+    db.collection("threads").onSnapshot(snap => {
+      if (!snap.metadata.fromCache) clearTimeout(timer);
+      apply(snap);
+    }, error => {
+      clearTimeout(timer);
+      console.error(error);
+      syncStatus.textContent = "GitHub threads couldn't load (" + (error && error.code) + ").";
+    });
+  }).catch(error => console.error(error));
+  window.claude.use("comments").then(ns => { comments = ns; refreshSync(); }).catch(error => console.error(error));
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshSync(); });
+})();
+(function () {
+  const cards = Array.from(document.querySelectorAll("article.finding[data-card]"));
+  const LOCAL_KEY = "ignored-cards:" + REVIEW.repo + "#" + REVIEW.number;
+  let db = null;
+  let ignored = new Set();
+
+  function apply() {
+    cards.forEach(card => {
+      const on = ignored.has(card.dataset.card);
+      card.classList.toggle("ignored", on);
+      const btn = card.querySelector("[data-ignore]");
+      btn.textContent = on ? "Un-ignore" : "Ignore";
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+
+  function loadLocal() {
+    try { ignored = new Set(JSON.parse(localStorage.getItem(LOCAL_KEY) || "[]")); } catch (e) { console.error(e); }
+    apply();
+  }
+
+  function saveLocal() {
+    try { localStorage.setItem(LOCAL_KEY, JSON.stringify(Array.from(ignored))); } catch (e) { console.error(e); }
+  }
+
+  cards.forEach(card => {
+    const btn = card.querySelector("[data-ignore]");
+    btn.addEventListener("click", async () => {
+      const id = card.dataset.card;
+      const turningOn = !ignored.has(id);
+      turningOn ? ignored.add(id) : ignored.delete(id);
+      apply();
+      if (!db) { saveLocal(); return; }
+      btn.disabled = true;
+      try {
+        const ref = db.collection("ignored").doc(id);
+        if (turningOn) await ref.set({ title: card.querySelector("h3").textContent.trim(), at: new Date().toISOString() });
+        else await ref.delete();
+      } catch (error) {
+        console.error(error);
+        turningOn ? ignored.delete(id) : ignored.add(id);
+        apply();
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+
+  loadLocal();
+  if (window.claude && window.claude.use) {
+    window.claude.use("db").then(ns => {
+      if (!ns) return;
+      db = ns;
+      db.collection("ignored").onSnapshot(snap => {
+        ignored = new Set(snap.docs.map(d => d.id));
+        apply();
+      }, error => console.error(error));
+    }).catch(error => console.error(error));
+  }
+})();
+</script>

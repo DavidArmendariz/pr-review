@@ -1,0 +1,460 @@
+---
+name: custom-code-review
+description: Personal PR review. Runs /code-review on a pull request, collects what BugBot and teammates already said on it, and explains the PR (the problem, how it fixes it, an architecture diagram) plus every finding with code pointers and a possible fix, keeping my findings separate from BugBot's and people's. Reports as a private Artifact page. Use when the user runs /custom-code-review [level] <PR number|URL>, or asks for "my review" / "the full review" of a PR.
+argument-hint: "[update|rebuild [confirmed]] [low|medium|high|xhigh] <PR number or URL>"
+---
+
+# DM code review
+
+Turn a PR into one read-through: what it does and why, then every finding, sorted by
+who raised it, each with the code it points at and how to fix it.
+
+Arguments: optional mode, optional effort level (default `medium`), then a PR number or
+URL. With no PR, use the current branch's PR (`gh pr view --json number`). A bare number
+means the repo of the current directory.
+
+**Mode:** `update` re-checks an existing review against the PR's new commits (step 9);
+`rebuild` builds the page from scratch (steps 1-7). With no mode: `update` when
+`<reviews_dir>/index.json` already has this PR, otherwise a fresh build.
+
+**Rebuild over an existing page asks first**, unless the arguments include `confirmed`
+(the review inbox passes `rebuild confirmed` after its own confirmation dialog). Before
+doing any work, ask me with AskUserQuestion: "Rebuild replaces this review page's content
+with a fresh review. Kept: the page link, your ignores, the GitHub threads it follows.
+Lost: fixed/changed history, Go deeper explanations and corrections, edited Post to PR
+drafts. Use update instead?" with options Rebuild / Update instead / Cancel. A fresh
+build of a PR with no page never asks.
+
+**This skill only reports to me.** Never post comments, reviews, replies or resolutions on
+GitHub on your own, never pass `--comment` or `--fix` to /code-review, and don't write draft
+replies in chat unless I ask. The one way something reaches the PR is the "Post to PR" box
+on the review page (step 7): I press Post to PR, or Approve / Request changes / Comment in
+the review box, and you submit exactly the text I sent.
+
+## Files
+
+This skill lives in the pr-review folder at `.claude/skills/custom-code-review/`, next to the
+review inbox (`server.py`), `config.json` (gitignored; `config.example.json` shows the
+shape) and `reviews/`. Run Claude Code (`claude` or `claude-personal`) inside that folder,
+or link the skill into `~/.claude/skills` / `~/.claude-personal/skills` to use it anywhere.
+
+`<skill dir>` below means this skill's base directory (shown when the skill loads).
+
+In this skill's folder:
+- `review_config.py`: settings loader. `python3 <skill dir>/review_config.py where <PR URL>`
+  prints the PR's account, its GitHub login, the local checkout (`repo_path`), the
+  `reviews_dir`, the ticket system, the verify hint, the bot lists, and `right_session`.
+- `fetch_feedback.py`: PR metadata plus every BugBot, bot and human comment, as JSON.
+- `sync_threads.py`: followed GitHub review threads, as db docs for the page.
+- `reference-page.html`: the complete working review page used as the template.
+Both scripts pick the account's GitHub login by themselves.
+
+Written per review, in `<reviews_dir>/`:
+- `<repo-name>-<n>.html`: the page source; `<repo-name>-<n>.threads.json`: which GitHub
+  thread shows under which card; `index.json`: PR → page URL and reviewed commit (the review inbox at
+  `server.py` in the pr-review folder reads it to link "Review page" and keep reviewed PRs under
+  "Following").
+
+## 0. Check the account first
+
+Before anything else, with the PR as a URL:
+`python3 <skill dir>/review_config.py where <PR URL>`
+- If it exits with "isn't in any account", stop and tell me to add the repo (or its owner) to
+  an account in `config.json`.
+- If `right_session` is false, stop: this PR belongs to the `<account>` account, so it must
+  be reviewed from a Claude Code session using `claude_config_dir` (work: `claude`, personal:
+  `claude-personal`). Reviewing it here would send its code and publish its page to the
+  wrong claude.ai account. Say exactly that and do nothing else.
+- Keep the output: `repo_path`, `reviews_dir`, `ticket`, `verify_hint` and the bot lists are
+  used below. Every `index.json` entry gets `"account": "<account>"`.
+
+## 1. Start /code-review first
+
+It is the slow part, so launch it before anything else: call the Skill tool with
+`skill: "code-review"` and `args: "<level> <PR>"`. It runs in the background and reports
+back as a message; keep working while it runs, and wait for its report before step 5.
+Don't run your own reviewer agents in parallel; /code-review is the review.
+
+## 2. Gather context while it runs
+
+```bash
+python3 <skill dir>/fetch_feedback.py <PR> [--repo owner/name]
+```
+
+Prints JSON: title, description, ticket id from the title, size, files, head sha, inline
+`threads` and `general` reviews/comments, each tagged `source`: `bugbot`, `bot` or `human`.
+Bots listed in `noise_logins` in the config are already dropped.
+
+- **Ticket:** if `ticket` is set, read it from the system named in `ticket_system` (from step 0's `ticket`)
+  (`linear`: the Linear MCP `get_issue`, plus `list_comments` when the description is thin;
+  `github`: `gh issue view`). With `none`, rely on the PR description. The ticket is where the problem lives;
+  the PR description is where the solution lives.
+- **Code at the PR head:** read files without touching the working tree:
+  `git -C <repo_path> fetch origin <head>` then `git -C <repo_path> show FETCH_HEAD:<path>`
+  (`repo_path` from step 0, so it works from any folder; with no `repo_path`, use the PR's
+  files through `gh api`). If you put the sha in a shell
+  variable, write `"${S}:<path>"`: in zsh `$S:a...` is a path modifier and breaks the ref. For the diff:
+  `gh pr diff <PR> -R <repo>`. For callers and related code, grep on master
+  (`git -C <repo_path> grep <symbol> origin/<base>`) and in `FETCH_HEAD`.
+- **Stacked PRs:** if `base` isn't `master`, say so, and review only this PR's diff.
+
+## 3. Understand the PR
+
+I know this repo's stack, but not every domain or subsystem. Don't assume I know
+how the area works today. Before judging anything, work out from ticket, description, diff
+and the code on master:
+- **Background:** how this part of the system works today, before the PR: what the
+  pieces are, who calls whom, why it exists. Read the code on the base branch and any AGENTS.md / CLAUDE.md
+  near it; this is where most of my missing context is.
+- **Terms:** every name or piece of jargon the report will use that isn't plain for this stack:
+  domain words (replay, stream, hold), the codebase's own names
+  (`Billing::OutboxWriter`, "order services", "origin"), and patterns (transactional outbox,
+  compatibility view). Define each from the code, not from general knowledge.
+- **Problem:** what is wrong or missing today, and who feels it. Concrete, not "improves X".
+- **Fix:** how the change solves it: the mechanism, the main moving parts, the files that
+  carry it. Mention migrations, flags, backfills and deploy ordering if present.
+- **Not in scope:** what the PR deliberately leaves for later, if the ticket or description says.
+
+## 4. Check what others already raised
+
+For each BugBot/bot/human thread, read the code it points at (at the head sha) and decide:
+- **Still valid** — the problem exists at head.
+- **Fixed** — a later commit addressed it (the thread may still be open).
+- **Disagree** — the claim is wrong; say why with code.
+Resolved threads: one line each unless the fix looks wrong.
+
+## 5. Verify /code-review's findings
+
+/code-review doesn't re-verify. For each finding, open the code at head and mark it:
+- **Confirmed** — you can see the failure in the code; show it.
+- **Plausible** — depends on runtime/data you can't see; say what would settle it.
+- **Rejected** — wrong; drop it from the main list and give one line in "Dropped".
+
+Line numbers from /code-review may be diff positions, not file lines; locate the real
+`path:line` before quoting.
+
+Then dedupe: a /code-review finding that matches an existing thread (same code, same
+failure) goes under the earlier raiser with "also found by /code-review", not twice.
+
+## 6. Report as a private artifact
+
+The report is an Artifact page, not chat text. Before writing it, load the `artifact-design`
+skill (page contract, theming, layout) and the `artifact-diagramming` skill (inline SVG that
+works in light and dark). Artifacts are private by default: **never share it, never pass
+capabilities that expose it to others, and don't link it from the PR.**
+
+**File and URL.** Write the page to `<reviews_dir>/<repo-name>-<number>.html`. Keep a
+map of PR → page in `<reviews_dir>/index.json`:
+`{"example-org/storefront#1234": {"url": "https://claude.ai/...", "commit": "<reviewed head sha>", "reviewed_at": "YYYY-MM-DD"}}`
+(older entries may be a bare URL string; rewrite them in this shape). Write `commit` last,
+after the page is published: the review inbox treats a changed `commit` as "the update
+finished". If the PR already has a URL, read it (`Artifact action: "read"`) and republish
+to that `url`; otherwise publish new with `icon: "code"`, then save the entry.
+Title: `PR <number> review`. Description: the PR title.
+
+**Building the page.** Start from `<skill dir>/reference-page.html`, a
+complete working review page (a fictional example PR), never from scratch or memory:
+1. Copy it to `<reviews_dir>/<repo-name>-<number>.html`.
+2. Keep its `<style>` and every `<script>` IIFE unchanged; they are the working versions of
+   all the buttons (Post to PR, review box, Go deeper, Copy prompt, Ignore, quiet-thread
+   collapse, GitHub threads, Sync).
+3. Edit the one `REVIEW` config block at the top of the `<script>`: `repo`, `number`,
+   `commit` (head sha), `branch`, `page` (artifact URL; fill it in after the first publish
+   and republish), `source` (the local file path), `me` (my GitHub login).
+4. Replace the content: `<title>`, header, sidebar links and counts, Background, What it
+   does, the diagram, every finding card, Dropped, the verdict and the review box text,
+   keeping the markup patterns described below (class names and `data-*` attributes the
+   scripts read).
+5. Publish with `capabilities: {comments: {}, db: {}}`.
+When you improve the page's look or behaviour on a real review, copy the improved file
+back over `reference-page.html` so the next review starts from it.
+
+**Page sections, in order:**
+
+1. **Header:** title, repo · author · head → base · +A −D, F files · links to the PR, the
+   ticket and the diff. No verdict here: context comes first.
+   **Sidebar:** wrap the page in `<div class="layout">` with a `<nav class="side">` before
+   `.wrap`: PR, Diff and ticket links, then "On this page" links to each `<h2 id>`
+   (Background, What it does, Architecture, each findings group with its count, Dropped,
+   Verdict). It sticks on the left at 1180px and wider and hides below that, where the
+   header links remain. Copy the markup and the `.layout`/`.side` CSS from `reference-page.html`.
+2. **Background:** how this area works today, in 1-2 short paragraphs, written for a
+   developer who has never touched it. Then a **Key terms** list: 4-10 terms, each one
+   or two sentences saying what it is *in this codebase* and pointing at where it lives
+   (`path:line` link). Example: "**Enqueue sites:** the places in the host app that write
+   a billing event when an order changes state, e.g. a payment succeeding. They all
+   call `Billing::OutboxWriter.enqueue!`." Only terms the page actually uses.
+3. **What it does:** Problem (2-4 sentences), Fix (3-6 sentences naming key files as
+   `path:line`), Watch out for (deploy order, migrations, flags; omit if none). Write it
+   as a change from the Background: what was true before, what is true after.
+4. **Architecture diagram:** inline SVG, before → after, of the parts this PR touches:
+   the components/packs/classes/tables involved and how calls or data flow between them.
+   Show the old shape and the new shape side by side (or stacked on narrow screens),
+   highlight what's new, moved or removed, and mark where each High/Medium finding sits
+   with its number so the diagram doubles as a map of the findings. Draw the real
+   mechanism from the code you read, not a generic box chart. If the PR is too small for
+   an architecture view (a one-file fix), draw the data/control flow of the changed method
+   instead. Keep labels to class/table names.
+5. **Findings**, three groups, each with a count badge and "None." when empty:
+   - **New (from /code-review)**
+   - **Already raised by BugBot**: thread link, open/resolved, Still valid | Fixed | Disagree
+   - **Already raised by people**: grouped by person, their point in one line first
+   **Simple first, detail on demand.** Each card opens with an **In plain words** box,
+   written when you build the page from the verified findings: five short bullets in
+   everyday language (what the code does, what's wrong in one sentence, a tiny example,
+   does it break anything today, the fix in a line or two), no file paths, any term
+   defined in a few words:
+   `<div class="field plain"><b>In plain words</b><ul><li><strong>What the code does:</strong> …</li>…</ul></div>`
+   Everything technical below goes inside `<details class="tech"><summary>Technical detail</summary>…</details>`,
+   folded by default. The Post to PR box and GitHub thread stay outside it.
+   Each finding is a card, ordered by severity: severity badge, verdict
+   (Confirmed/Plausible), title, `path:line` linked to the file at the head sha on GitHub
+   (`https://github.com/<repo>/blob/<sha>/<path>#L<line>`), the code snippet in a
+   monospace block, **What breaks**, **Related code** (linked `path:line` + snippet when it
+   matters), **Possible fix** (short code sketch when not obvious). "also found by
+   /code-review" as a tag where deduped.
+   **Every finding card** (all three groups) gets two buttons as the last child of its
+   `<header>`, written in the markup (script-added buttons didn't render in the viewer):
+   `<div class="post-actions ask"><button type="button" class="primary" data-ask="send">Go deeper</button><button type="button" data-ask="copy">Copy prompt</button><button type="button" data-ignore>Ignore</button><button type="button" data-expand hidden>Show</button><span class="post-status" role="status"></span></div>`
+   Each `<article class="finding">` carries `data-card="<slug of its title>"`, the stable key
+   for Ignore. **Ignore** collapses the card to one line with **Un-ignore**; the state lives
+   in the page db `ignored` collection (doc id = the card slug), with localStorage as the
+   fallback. Copy the last `<script>` IIFE (ignore) and the `article.finding.ignored` CSS
+   from `reference-page.html`.
+   **Quiet threads collapse by themselves:** a card whose GitHub thread has my comment and
+   no reply after it (or is resolved) collapses to one line, "Commented, no reply yet ·
+   <title>" or "Resolved · <title>", with **Show** to open it. When someone replies after
+   me, it opens again and its title gets "· new reply". This is driven by the `threads`
+   db docs, so it only knows about replies as of the last thread sync. The logic lives in
+   `markWaiting` inside the threads `<script>` IIFE in `reference-page.html`, with the
+   `article.finding.waiting` / `.replied` CSS. Ignored wins over collapsed.
+   **BugBot cards start collapsed:** write them as
+   `<article class="finding waiting" data-card="…" data-source="bugbot">` with
+   `<h3 data-wait-label="BugBot">` and the Show button without `hidden`. Collapsed, they keep
+   their severity pill so a High BugBot finding still stands out. They open again when a
+   person (not a bot, not me) replies after the last comment, and show "Resolved" once the
+   thread is resolved.
+   **On a regeneration**, read the `ignored` collection first (`ArtifactData list`) and keep
+   the same slug for the same finding so its ignore carries over; leave ignored findings out
+   of the verdict and the review box summary, and say so in the verdict ("2 findings you
+   ignored aren't counted").
+   **Go deeper** sends a go-deeper prompt about that finding to the Claude session
+   watching the page (`comments.sendToClaude`, enabled only when `canSendToClaude()` is
+   `"available"`); the answer comes back in that comment thread and the card updates
+   (step 8). **Copy prompt** copies the same prompt for pasting into Claude Code when no
+   session is watching. Its script and the `.ask` CSS come with `reference-page.html` and read `REVIEW`. It
+   reads each card's `h3`, `header .pill/.tag`, first `a.path` and the In plain words list.
+   **Only cards in "New (from /code-review)"** also get a **Post to PR box** (step 7):
+   a textarea prefilled with a comment ready for GitHub, plus Post to PR, Copy and a
+   link to the PR's diff. BugBot's and people's findings are already on the PR: no box.
+6. **Dropped:** collapsed `<details>`, one line per rejected finding and why.
+7. **Verdict:** last, after the findings, 1-2 sentences naming the blocking findings by
+   number, styled by outcome (blocking / mergeable with nits / mergeable). Right under it,
+   the **review box** (step 7): a textarea prefilled with a review summary that matches
+   the verdict, and Request changes / Comment / Approve buttons. Put the button that
+   matches the verdict first and make it primary.
+8. **Footer:** head sha reviewed, /code-review level, date. Note that nothing goes to GitHub unless I press Post to PR.
+
+Rules: escape all code and comment text before inserting it into HTML. No blockquotes.
+Plain language. Balance old and new context: each finding's **What breaks** first says
+in one sentence what the code did before (or what the caller expects), then what goes
+wrong now. A term not in Key terms gets a short inline gloss the first time it appears. Don't paste the whole report into chat.
+
+## 7. Post to PR box
+
+There is no GitHub connector, so the page can't post by itself. It sends the comment to
+a Claude session watching the page (artifact comment "Send to Claude"), and that session
+posts it with `gh`. Copy is the fallback that always works.
+
+**Publishing:** pass `capabilities: {comments: {}, db: {}}` on publish (omit it on later
+redeploys to keep it). `comments` carries the Post/Review/Sync requests, `db` holds the
+followed GitHub threads. Load the `artifact-capabilities` skill and read its
+`comments.d.ts` if you change the script.
+
+**Draft text in each box:** written as I'd write it on GitHub: 2-6 sentences, what
+breaks and the suggested fix, inline code in backticks, no severity labels, no "AI"
+headers, no restating the file path (the comment sits on the line). Keep under 3000
+characters (the send limit is 4 KiB including the header the script adds).
+
+**Box markup**, one per new finding; `data-path` is repo-relative from the repo root,
+`data-line` is the file line at the head sha, and it must fall inside one of the PR's diff
+hunks (check the `patch` from `gh api repos/<repo>/pulls/<n>/files`): GitHub refuses an
+inline comment on any other line, and the fallback general comment loses the file context.
+If the finding's line isn't in a hunk, use the nearest changed line in that file.
+
+**Line or range.** A finding about one line gets `data-line` only. A finding about a block
+(a missing step in a method, an action, a whole `if`, several related lines) gets a range:
+`data-start-line` (first line) plus `data-line` (last line), both in the same diff hunk,
+covering the smallest block that shows the problem; e.g. the `run_now` action at lines
+14-17 rather than only its last line. Two comments on different aspects of the same code
+must not share a single line when one of them is really about the surrounding block. The
+script adds `start_line:` to the post request only when `data-start-line` is set:
+
+~~~html
+<div class="post" data-path="application/packs/x/y.rb" data-start-line="38" data-line="42">
+  <label for="post-<slug>">Comment for the PR</label>
+  <textarea id="post-<slug>" maxlength="3000">…draft…</textarea>
+  <div class="post-actions"><button type="button" class="primary" data-act="post">Post to PR</button><button type="button" data-act="copy">Copy</button><a href="https://github.com/<repo>/pull/<n>/files" target="_blank" rel="noopener">Open diff</a><span class="post-status" role="status"></span></div>
+</div>
+~~~
+
+**Script:** comes with `reference-page.html` and reads `REVIEW`. It enables Post only when
+`comments.canSendToClaude()` is `"available"`, sends via `comments.sendToClaude` anchored
+at the box, shows a reason for every error code, remembers sent boxes in localStorage,
+and falls back to Copy. The `.post*` CSS is in the same file.
+
+**Review box** (one per page, under the verdict):
+
+~~~html
+<div class="review-box" data-blocking="true|false">
+  <label for="review-body">Submit your review on GitHub</label>
+  <textarea id="review-body" maxlength="3000">…summary…</textarea>
+  <div class="post-actions">
+    <button type="button" data-event="REQUEST_CHANGES" class="primary">Request changes</button>
+    <button type="button" data-event="COMMENT">Comment</button>
+    <button type="button" data-event="APPROVE">Approve</button>
+    <span class="post-status" role="status"></span>
+  </div>
+  <div class="confirm" hidden>
+    <span>This review is marked blocking. Approve anyway?</span>
+    <button type="button" data-confirm="yes">Yes, approve</button>
+    <button type="button" data-confirm="no">Cancel</button>
+  </div>
+</div>
+~~~
+
+`data-blocking="true"` when the verdict is blocking: Approve then asks in the page before
+sending (never `confirm()`, the viewer blocks it). Summary text: blocking → the blocking
+findings as a short numbered list, each with its fix; mergeable with nits → one line
+approving plus the nits; mergeable → empty or one line. Copy the second `<script>` IIFE
+and the `.review-box` CSS from `reference-page.html` (it reads `REVIEW`).
+
+**When a "Post this to GitHub PR …" comment arrives** in this session from the page:
+1. It's my explicit request to post that exact text; no extra confirmation needed. Post
+   the text after `---` verbatim: no edits, no signature.
+2. **Always post as a review thread, never a general PR comment**, so replies can be
+   followed. Inline at the line:
+   `gh api repos/<repo>/pulls/<n>/comments -X POST -F body=@<file> -f commit_id=<commit> -f path=<path> -F line=<line> -f side=RIGHT`
+   When the request has a `start_line:`, post it as a range: add
+   `-F start_line=<start_line> -f start_side=RIGHT` (both ends must be in the same hunk).
+   If GitHub refuses the range, retry as a single line on `line` and say so.
+   If GitHub refuses the line ("could not be resolved": not in the diff), post a
+   **file-level thread** on the same file instead, same command with `-f subject_type=file`
+   and no `line`/`side`, and say so in the reply. Never fall back to `gh pr comment`.
+3. **Follow the thread:** add `"<first comment id>": "<textarea id>"` to
+   `<reviews_dir>/<repo-name>-<n>.threads.json` and run the thread sync (below) so
+   the page shows it under the box.
+4. Reply in the artifact comment thread (ArtifactComments tool) with the GitHub comment
+   URL, or the error if both failed, then resolve the thread. Nothing else.
+
+**When a "Submit a GitHub review on PR …" comment arrives:**
+1. Same authority: my explicit request, body verbatim.
+2. Check the PR head still equals the `commit:` line (`gh pr view <n> -R <repo> --json headRefOid`).
+   If it moved, don't submit; reply that new commits landed since the review and ask me to
+   re-run or confirm.
+3. Submit: `gh pr review <n> -R <repo> --approve|--request-changes|--comment --body-file -`
+   (body on stdin; `--approve` with an empty body is fine). If I'm the PR author, GitHub
+   refuses approve/request changes: reply with that.
+4. Reply in the artifact comment thread with the review URL or the error.
+
+**GitHub threads on the page.** Every comment I post, and every existing BugBot or human
+thread on a finding, is followed: the page shows the GitHub thread (all replies, open or
+resolved) under its box or card, read live from the page's `threads` db collection.
+Each thread panel opens with the code it's attached to, the way GitHub shows it: the file
+path and line, then the last lines of the diff hunk with +/− colouring, line numbers and the
+commented line marked. `sync_threads.py` stores this as `hunk` and `subject` (`line` or
+`file`); a file-level thread shows just the path and "whole file". The rendering is
+`hunkBlock` in the threads script of `reference-page.html`.
+
+- Markup: inside each `.post` box, after `.post-actions`, an empty
+  `<div class="gh-thread" hidden></div>` (keyed by the box's textarea id); on each BugBot or
+  people card, `<div class="gh-thread" data-thread="<slug>" hidden></div>` before
+  `</article>`. One sync bar before the first findings `<h2>`:
+  `<div class="sync-bar"><span class="sync-status" role="status">GitHub threads: loading…</span><button type="button" class="sync-btn">Sync GitHub threads</button></div>`
+- Script and CSS: copy the last `<script>` IIFE (threads) and the `.gh-thread`, `.gh-comment`,
+  `.sync-bar` CSS from `reference-page.html` (it reads `REVIEW.me` for my login). It marks a box Posted once its thread exists.
+- Map file `<reviews_dir>/<repo-name>-<n>.threads.json`: first comment id → box key.
+  When building a page, add every existing thread you list under BugBot/people.
+
+**Thread sync** (after building the page, after each post, and when a "Sync the GitHub
+review threads of PR …" comment arrives):
+1. `python3 <skill dir>/sync_threads.py <repo> <n> <map file> <tmp dir>`
+   writes one JSON doc per followed thread (`c<first comment id>.json`).
+2. `ArtifactData list` the `threads` collection for current versions, then one
+   `ArtifactData batch` of `set` writes with `file_path` per doc, `if_version` on docs that
+   already exist (omit only for new ones).
+3. If a sync request came from the page, reply in its comment thread with what changed
+   (new replies, resolved threads) and resolve it.
+
+## 8. When I ask to go deeper on a finding
+
+The card already explains it simply, so a **Go deeper** press (an artifact comment
+starting "Go deeper on this finding from my /custom-code-review …"), a pasted Copy prompt, or
+any "explain this finding more" asks for the real mechanism. When it arrives as a
+comment, answer in that comment thread (under 4,000 characters), update the card,
+republish, then resolve the thread.
+
+1. **Verify before explaining.** Read the code at the reviewed commit and on master, and
+   test the claim when it can be tested (a probe in the project's dev environment as the
+   config's `verify_hint` describes, callers, the deploy scripts). Never restate the review unchecked.
+2. **Explain readably, not densely:** short sections in plain language, terms defined:
+   how this part works today, what the PR changes, a step-by-step example with the real
+   code, whether you agree and whether severity should change, the fix with code
+   including spec changes it forces.
+3. **Update the card without being asked:** the verified detail goes into its Technical
+   detail section (What breaks, Related code with linked `path:line`, a Verified field
+   with probe output, Possible fix); correct the severity tag and the In plain words
+   bullets if checking changed them, with a one-line "Correction to the first version: …"
+   in What breaks when you were wrong; add one `explained` tag (no variants); update the
+   unposted Post to PR draft if it no longer fits; update the verdict, review box and
+   diagram marker if whether the PR blocks changed. Republish and say in chat in one line
+   what changed on the page.
+
+If I say I still don't understand, go back to simple: fix the In plain words bullets
+rather than adding more detail.
+
+## 9. Update mode: the author pushed changes
+
+Goal: keep the same page and its history, and show what changed since the reviewed
+commit. Never delete a card.
+
+1. **Load the state.** From `index.json` take the page `url` and the reviewed `commit`
+   (`OLD`). `Artifact action: "read"` the page and build on what comes back (merge it into
+   `<reviews_dir>/<repo-name>-<n>.html` if they differ). `ArtifactData list` the
+   `ignored` and `threads` collections. Get the new head (`NEW`) with
+   `gh pr view <n> -R <repo> --json headRefOid`. If `NEW == OLD`, only run a thread sync,
+   say "no new commits", and stop.
+2. **Start /code-review** on the PR (same level as before, default medium) in the
+   background, as in step 1. While it runs:
+3. **Re-check every existing card** that isn't already fixed, against `NEW` (read the code
+   at `NEW`; `git diff OLD..NEW -- <path>` shows what moved):
+   - **Fixed:** the problem is gone. Set `data-status="fixed" data-fixed-in="<NEW sha7>"` on
+     the `<article>` and a `<span class="tag status-fixed">fixed in <sha7></span>`; the card
+     collapses to "Fixed in <sha7> · <title>" by itself. Update its In plain words "Breaks
+     anything today?" bullet to say it's fixed.
+   - **Still there:** leave it; if the line moved, update the `path:line` links to `NEW`.
+   - **Changed:** partly fixed or moved. `<span class="tag status-changed">changed in <sha7></span>`,
+     rewrite its plain bullets and Technical detail for the new code.
+   Ignored cards: re-check them too, but leave them ignored.
+4. **New problems.** When /code-review reports back, verify each finding as in step 5 and
+   match it against existing cards (same code, same failure). Matches: skip. The rest go in
+   a **New since last review** section (`<h2 id="since">`, placed before "New findings from
+   /code-review", sidebar link with its count): normal cards with
+   `<span class="tag status-new">new in <sha7></span>`, In plain words, Technical detail, and
+   a Post to PR box. Also run `fetch_feedback.py` for BugBot or human threads that appeared
+   since `OLD`, and add those to their sections the usual way.
+5. **Update the rest of the page:**
+   - `REVIEW.commit` and `REVIEW.branch` in the config block, the header "Reviewed at"
+     (`<sha7 OLD> → <sha7 NEW>`), and the footer ("Updated to <sha7> on <date>").
+   - What it does: one line on what the new commits changed, if it matters.
+   - The diagram markers: grey out fixed findings, add markers for new High/Medium ones.
+   - Verdict and review box: count only open, non-ignored findings, and lead with the
+     change, e.g. "2 fixed, 1 still blocking (1), 1 new". Set `data-blocking` again.
+6. **Publish to the same URL**, run a thread sync, then update the `index.json` entry's
+   `commit` to `NEW` and `reviewed_at` to today. If you improved the page's markup or
+   scripts along the way, copy the file over `reference-page.html`.
+7. **Chat:** three lines: what got fixed, what's still open, what's new, plus the link.
+
+## 10. Chat reply
+
+Three lines max: the verdict, the count of findings per group, and the artifact link.
