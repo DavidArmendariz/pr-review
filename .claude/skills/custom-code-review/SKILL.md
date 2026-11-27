@@ -101,8 +101,19 @@ Bots listed in `noise_logins` in the config are already dropped.
 ## 3. Understand the PR
 
 I know this repo's stack, but not every domain or subsystem. Don't assume I know
-how the area works today. Before judging anything, work out from ticket, description, diff
-and the code on master:
+how the area works today, or even that the subsystem exists. Before judging anything, work
+out from ticket, description, diff and the code on master:
+- **Start here (zero context):** the subsystem the PR is built on, explained as if I have
+  never heard of it: what it is for in one sentence, what its records mean in everyday
+  words, **where its data is stored** (the tables, the columns that matter, any running
+  totals), **how a record gets written** end to end (the real event → the code path →
+  the row, numbered), and how one is undone or corrected. Read the pack or module's
+  models, public API and schema for this, not only the files the PR touches. Test it:
+  could I follow the Background and the findings with only this section in my head? If a
+  finding needs a concept (a place, a state, a pool, an IOU account), it belongs here.
+- **Worked example:** one concrete scenario with real-looking numbers (dollars, counts),
+  shown as a small table of the records or balances before and after the PR's code runs.
+  Reuse the same numbers in the findings' examples so I only learn one story.
 - **Background:** how this part of the system works today, before the PR: what the
   pieces are, who calls whom, why it exists. Read the code on the base branch and any AGENTS.md / CLAUDE.md
   near it; this is where most of my missing context is.
@@ -161,7 +172,7 @@ complete working review page (a fictional example PR), never from scratch or mem
 3. Edit the one `REVIEW` config block at the top of the `<script>`: `repo`, `number`,
    `commit` (head sha), `branch`, `page` (artifact URL; fill it in after the first publish
    and republish), `source` (the local file path), `me` (my GitHub login).
-4. Replace the content: `<title>`, header, sidebar links and counts, Background, What it
+4. Replace the content: `<title>`, header, sidebar links and counts, Start here, Background, What it
    does, the diagram, every finding card, Dropped, the verdict and the review box text,
    keeping the markup patterns described below (class names and `data-*` attributes the
    scripts read).
@@ -177,27 +188,42 @@ the reference page must not contain any real repo, PR, person, ticket, code or l
    ticket and the diff. No verdict here: context comes first.
    **Sidebar:** wrap the page in `<div class="layout">` with a `<nav class="side">` before
    `.wrap`: PR, Diff and ticket links, then "On this page" links to each `<h2 id>`
-   (Background, What it does, Architecture, each findings group with its count, Dropped,
+   (Start here, Background, What it does, Architecture, each findings group with its count, Dropped,
    Verdict). It sticks on the left at 1180px and wider and hides below that, where the
    header links remain. Copy the markup and the `.layout`/`.side` CSS from `reference-page.html`.
-2. **Background:** how this area works today, in 1-2 short paragraphs, written for a
-   developer who has never touched it. Then a **Key terms** list: 4-10 terms, each one
+2. **Start here** (`<h2 id="start">`, `<section class="start">`): the zero-context primer
+   from step 3, for a reader who has never heard of the subsystem. In order: what it is
+   (2-3 sentences; an everyday analogy is fine if every analogy word is mapped to the real
+   name, e.g. "jar = a `place` value on a `transfers` row"); **Where it's stored** (a small
+   table: table, key columns, what one row means); **How a record gets written** (a
+   numbered list from the real-world event to the committed row, naming the real methods);
+   **How it's undone** (one or two sentences); then the **Worked example** as a table of
+   balances or rows before → after. Keep it under ~400 words; this is the one section
+   allowed to be longer than the rest, because everything else depends on it.
+3. **Background:** how the specific area the PR touches works today, in 1-2 short paragraphs,
+   building on Start here. Then a **Key terms** list: 4-10 terms, each one
    or two sentences saying what it is *in this codebase* and pointing at where it lives
    (`path:line` link). Example: "**Enqueue sites:** the places in the host app that write
    a billing event when an order changes state, e.g. a payment succeeding. They all
    call `Billing::OutboxWriter.enqueue!`." Only terms the page actually uses.
-3. **What it does:** Problem (2-4 sentences), Fix (3-6 sentences naming key files as
+4. **What it does:** Problem (2-4 sentences), Fix (3-6 sentences naming key files as
    `path:line`), Watch out for (deploy order, migrations, flags; omit if none). Write it
    as a change from the Background: what was true before, what is true after.
-4. **Architecture diagram:** inline SVG, before → after, of the parts this PR touches:
+5. **Architecture diagram:** inline SVG, before → after, of the parts this PR touches:
    the components/packs/classes/tables involved and how calls or data flow between them.
    Show the old shape and the new shape side by side (or stacked on narrow screens),
    highlight what's new, moved or removed, and mark where each High/Medium finding sits
    with its number so the diagram doubles as a map of the findings. Draw the real
    mechanism from the code you read, not a generic box chart. If the PR is too small for
    an architecture view (a one-file fix), draw the data/control flow of the changed method
-   instead. Keep labels to class/table names.
-5. **Findings**, three groups, each with a count badge and "None." when empty:
+   instead. Keep labels to class/table names, but every label must make sense to someone who
+   read only Start here: no bare letters or symbols (write "the $500 Treasury share", not
+   "T"), and never a code-only state name without a short gloss. Draw "this code writes
+   these rows" differently from "money/data moves here" (dashed vs solid, labelled in the
+   legend), so an arrow from a class into a table is never read as money flowing out of
+   the class. Start the caption with one "How to read" sentence (what the columns and
+   arrow styles mean) before saying what changed.
+6. **Findings**, three groups, each with a count badge and "None." when empty:
    - **New (from /code-review)**
    - **Already raised by BugBot**: thread link, open/resolved, Still valid | Fixed | Disagree
    - **Already raised by people**: grouped by person, their point in one line first
@@ -249,18 +275,26 @@ the reference page must not contain any real repo, PR, person, ticket, code or l
    **Only cards in "New (from /code-review)"** also get a **Post to PR box** (step 7):
    a textarea prefilled with a comment ready for GitHub, plus Post to PR, Copy and a
    link to the PR's diff. BugBot's and people's findings are already on the PR: no box.
-6. **Dropped:** collapsed `<details>`, one line per rejected finding and why.
-7. **Verdict:** last, after the findings, 1-2 sentences naming the blocking findings by
+7. **Dropped:** collapsed `<details>`, one line per rejected finding and why.
+8. **Verdict:** last, after the findings, 1-2 sentences naming the blocking findings by
    number, styled by outcome (blocking / mergeable with nits / mergeable). Right under it,
    the **review box** (step 7): a textarea prefilled with a review summary that matches
    the verdict, and Request changes / Comment / Approve buttons. Put the button that
    matches the verdict first and make it primary.
-8. **Footer:** head sha reviewed, /code-review level, date. Note that nothing goes to GitHub unless I press Post to PR.
+9. **Footer:** head sha reviewed, /code-review level, date. Note that nothing goes to GitHub unless I press Post to PR.
 
 Rules: escape all code and comment text before inserting it into HTML. No blockquotes.
 Plain language. Balance old and new context: each finding's **What breaks** first says
 in one sentence what the code did before (or what the caller expects), then what goes
-wrong now. A term not in Key terms gets a short inline gloss the first time it appears. Don't paste the whole report into chat.
+wrong now. A term not in Key terms gets a short inline gloss the first time it appears.
+Never introduce a variable, letter or abbreviation (T, R, X, "the share") without defining
+it in the same sentence; prefer concrete numbers from the worked example. Don't paste the
+whole report into chat.
+
+The same zero-context rule applies to explanations in chat ("I don't understand this PR",
+Go deeper answers): start from what the subsystem is and where its data lives, then the
+worked example, then the change. If I say I still don't understand, simplify Start here
+and the In plain words bullets on the page too, not only the chat answer.
 
 ## 7. Post to PR box
 
@@ -443,7 +477,11 @@ commit. Never delete a card.
    a **New since last review** section (`<h2 id="since">`, placed before "New findings from
    /code-review", sidebar link with its count): normal cards with
    `<span class="tag status-new">new in <sha7></span>`, In plain words, Technical detail, and
-   a Post to PR box. Also run `fetch_feedback.py` for BugBot or human threads that appeared
+   a Post to PR box. The section holds only this update's cards: if it already exists from
+   an earlier update, first move its cards, unchanged and with their `new in` tags, to the
+   end of "New findings from /code-review", then refill it. If this update finds nothing
+   new, remove the section and its sidebar link. Update both sections' sidebar counts.
+   Also run `fetch_feedback.py` for BugBot or human threads that appeared
    since `OLD`, and add those to their sections the usual way.
 5. **Update the rest of the page:**
    - `REVIEW.commit` and `REVIEW.branch` in the config block, the header "Reviewed at"

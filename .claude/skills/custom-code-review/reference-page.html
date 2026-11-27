@@ -42,6 +42,10 @@
     padding: 3px 10px; border-radius: 999px; }
   .verdict { padding: 14px 16px; border-radius: 10px; background: var(--high-bg); color: var(--fg); }
   .verdict strong { color: var(--high); }
+  .verdict.nits { background: var(--med-bg); }
+  .verdict.nits strong { color: var(--med); }
+  .verdict.ok { background: var(--low-bg); }
+  .verdict.ok strong { color: var(--fg); }
   .count { font-size: 12px; background: var(--surface); border: 1px solid var(--line); color: var(--fg);
     border-radius: 999px; padding: 0 8px; letter-spacing: 0; font-variant-numeric: tabular-nums; }
   dl.what { display: grid; grid-template-columns: 130px 1fr; gap: 10px 18px; margin: 0; }
@@ -202,6 +206,15 @@
     dl.what { grid-template-columns: 1fr; gap: 4px; }
     dl.what dd { margin-bottom: 10px; }
   }
+  section.start { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 4px 18px 16px; }
+  section.start h3 { font-size: 15px; margin: 18px 0 6px; }
+  section.start ol, section.start ul { padding-left: 20px; }
+  section.start li { margin: 4px 0; }
+  .tbl { overflow-x: auto; margin: 8px 0; }
+  .tbl table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; min-width: 100%; }
+  .tbl th, .tbl td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .tbl th { color: var(--muted); font-weight: 600; }
+  .tbl td.amt { text-align: right; font-family: var(--mono); white-space: nowrap; }
 </style>
 
 <div class="layout">
@@ -211,6 +224,7 @@
   <a href="https://github.com/example-org/storefront/pull/1234/files" target="_blank" rel="noopener">Diff</a>
   <a href="https://linear.app/example-org/issue/SHOP-123" target="_blank" rel="noopener">SHOP-123</a>
   <div class="side-title">On this page</div>
+  <a href="#start">Start here</a>
   <a href="#background">Background</a>
   <a href="#what">What it does</a>
   <a href="#architecture">Architecture</a>
@@ -233,6 +247,31 @@
     <a href="https://github.com/example-org/storefront/pull/1234/files" target="_blank" rel="noopener">Diff</a>
     <a href="https://linear.app/example-org/issue/SHOP-123" target="_blank" rel="noopener">SHOP-123 (In Review)</a>
   </div>
+  <h2 id="start">Start here: what the outbox is</h2>
+  <section class="start">
+    <p>The <strong>outbox</strong> is a to-do list the app keeps for billing. When an order changes (paid, refunded), the code writes a row saying "tell billing about this", in the same database transaction as the order change. A job then works through the list and tells billing. If the order change rolls back, the row disappears with it, so billing never hears about something that didn't happen.</p>
+    <h3>Where it's stored</h3>
+    <div class="tbl"><table>
+      <tr><th>Table</th><th>One row means</th><th>Columns that matter</th></tr>
+      <tr><td><code>billing_outbox</code></td><td>One thing billing must be told</td><td><code>event_type</code> (what happened), <code>stream_key</code> (rows with the same key run in order, e.g. <code>order:42</code>), <code>payload</code> (the details), <code>processed_at</code> (blank until done)</td></tr>
+    </table></div>
+    <h3>How a row gets written</h3>
+    <ol>
+      <li>An order is paid; the order service calls <code>Billing::OutboxWriter.enqueue!</code>.</li>
+      <li>The writer inserts a <code>billing_outbox</code> row in the same transaction.</li>
+      <li>Every minute, <code>Billing::OutboxProcessor</code> picks the oldest unprocessed row per stream and calls the billing handler named after its <code>event_type</code>.</li>
+      <li>On success it sets <code>processed_at</code>; on failure it retries later, and the rows behind it in that stream wait.</li>
+    </ol>
+    <h3>How it's undone</h3>
+    <p>Rows are never edited after processing. A correction is a new event (e.g. <code>order_refunded</code>).</p>
+    <h3>Worked example (used throughout this page)</h3>
+    <div class="tbl"><table>
+      <tr><th>Step</th><th>Rows in billing_outbox</th><th>Billing has recorded</th></tr>
+      <tr><td>Order 42 paid</td><td class="amt">1 unprocessed</td><td class="amt">nothing</td></tr>
+      <tr><td>Processor runs</td><td class="amt">1 processed</td><td class="amt">order 42 paid</td></tr>
+    </table></div>
+  </section>
+
   <h2 id="background">Background: how it works today</h2>
   <p>When an order changes state (paid, refunded, cancelled), the app records it for billing in two steps. First, the code that changed the order writes a row to an <em>outbox</em> table, inside the same database transaction as its own change. Then a cron job that runs every minute reads those rows, oldest first within each stream, and hands each one to the billing handler for its event type. On main all of it (the writer, the table, the processor and the admin page) lives inside the billing pack, and the processor only knows how to call billing handlers.</p>
   <p>A second path writes rows too: the <em>replay</em> task, which re-sends the history of orders created before billing existed. Those rows are marked as replays, so billing keeps their original dates and reports can tell them apart from live activity.</p>
