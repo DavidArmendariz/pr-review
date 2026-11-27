@@ -225,7 +225,6 @@
   <a href="https://linear.app/example-org/issue/SHOP-123" target="_blank" rel="noopener">SHOP-123</a>
   <div class="side-title">On this page</div>
   <a href="#start">Start here</a>
-  <a href="#background">Background</a>
   <a href="#what">What it does</a>
   <a href="#architecture">Architecture</a>
   <a href="#bugbot">BugBot (1)</a>
@@ -272,24 +271,6 @@
     </table></div>
   </section>
 
-  <h2 id="background">Background: how it works today</h2>
-  <p>When an order changes state (paid, refunded, cancelled), the app records it for billing in two steps. First, the code that changed the order writes a row to an <em>outbox</em> table, inside the same database transaction as its own change. Then a cron job that runs every minute reads those rows, oldest first within each stream, and hands each one to the billing handler for its event type. On main all of it (the writer, the table, the processor and the admin page) lives inside the billing pack, and the processor only knows how to call billing handlers.</p>
-  <p>A second path writes rows too: the <em>replay</em> task, which re-sends the history of orders created before billing existed. Those rows are marked as replays, so billing keeps their original dates and reports can tell them apart from live activity.</p>
-
-  <h3 class="terms-title">Key terms</h3>
-  <dl class="terms">
-    <dt>Outbox</dt>
-    <dd>The queue table between "order changed" and "billing recorded it". Writing the row in the same transaction as the change means billing never misses an event and never sees one for a change that rolled back. Written through <a class="path" href="https://github.com/example-org/storefront/blob/1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b/packs/billing/app/public/billing/outbox_writer.rb#L40" target="_blank" rel="noopener">Billing::OutboxWriter.enqueue!</a>.</dd>
-    <dt>Stream</dt>
-    <dd>Rows that share a <code>stream_key</code>, such as <code>order:42</code>, process strictly in order. The oldest unprocessed row is the stream's <em>head</em>; if it is failing, everything behind it waits.</dd>
-    <dt>Processor</dt>
-    <dd>The <code>outbox:process</code> cron, every minute. It releases expired holds, then locks each stream's head row and calls the handler named after its event type. On main: <a class="path" href="https://github.com/example-org/storefront/blob/1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b/packs/billing/app/services/billing/outbox_processor.rb#L22" target="_blank" rel="noopener">outbox_processor.rb:22</a>.</dd>
-    <dt>Replay origin</dt>
-    <dd>The marker that says a row is a replay, not a live event. On main it is <code>replay: true</code> inside the row's payload, read by <a class="path" href="https://github.com/example-org/storefront/blob/1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b/packs/billing/app/models/billing/outbox.rb#L31" target="_blank" rel="noopener">Billing::Outbox#origin</a>; this PR adds a real <code>origin</code> column.</dd>
-    <dt>Compatibility view</dt>
-    <dd>A database view with the old table's name, so code still using the old name keeps working while old and new pods run side by side during a deploy.</dd>
-  </dl>
-
   <h2 id="what">What it does</h2>
   <dl class="what">
     <dt>Problem</dt>
@@ -319,15 +300,15 @@
           <rect x="20" y="40" width="140" height="50" rx="8" fill="var(--host)" stroke="var(--muted)"/>
           <text x="90" y="62">Order services</text><text x="90" y="78" font-size="10.5" fill="var(--muted)">host app</text>
           <rect x="210" y="40" width="140" height="50" rx="8" fill="var(--core)" stroke="var(--core-line)"/>
-          <text x="280" y="62">Billing::</text><text x="280" y="78">OutboxWriter</text>
+          <text x="280" y="70">Billing writer</text>
           <rect x="590" y="40" width="140" height="50" rx="2" fill="var(--core)" stroke="var(--core-line)"/>
-          <text x="660" y="62" font-family="IBM Plex Mono, monospace" font-size="12">billing_outbox</text><text x="660" y="78" font-size="10.5" fill="var(--muted)">table</text>
+          <text x="660" y="62">Billing to-do list</text><text x="660" y="78" font-size="10.5" fill="var(--muted)">table</text>
           <rect x="400" y="165" width="140" height="50" rx="8" fill="var(--host)" stroke="var(--muted)"/>
-          <text x="470" y="186">cron · admin Run Now</text><text x="470" y="202" font-size="10.5" fill="var(--muted)">ReleaseHolds first</text>
+          <text x="470" y="186">Every-minute job</text><text x="470" y="202" font-size="10.5" fill="var(--muted)">or admin button</text>
           <rect x="590" y="165" width="140" height="50" rx="8" fill="var(--core)" stroke="var(--core-line)"/>
-          <text x="660" y="186">Billing::</text><text x="660" y="202">OutboxProcessor</text>
+          <text x="660" y="194">Billing processor</text>
           <rect x="970" y="165" width="140" height="50" rx="8" fill="var(--core)" stroke="var(--core-line)"/>
-          <text x="1040" y="186">Registry →</text><text x="1040" y="202">billing handlers</text>
+          <text x="1040" y="194">Billing handlers</text>
         </g>
         <g stroke="currentColor" stroke-width="1.4" fill="none" marker-end="url(#a1)">
           <line x1="160" y1="65" x2="208" y2="65"/>
@@ -337,12 +318,12 @@
           <line x1="730" y1="190" x2="968" y2="190"/>
         </g>
         <g font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--muted)" text-anchor="middle">
-          <text x="185" y="57">enqueue!</text>
+          <text x="185" y="57">writes</text>
           <text x="470" y="57">insert</text>
           <text x="564" y="182">runs</text>
           <text x="700" y="132">locks head</text>
-          <text x="850" y="182">dispatch(row)</text>
-          <text x="850" y="208">row.origin reads payload fallback</text>
+          <text x="850" y="182">hands item</text>
+          <text x="850" y="208">knows old replay marker</text>
         </g>
       </svg>
     </div>
@@ -356,25 +337,25 @@
           <rect x="20" y="40" width="140" height="50" rx="8" fill="var(--host)" stroke="var(--muted)"/>
           <text x="90" y="62">Order services</text><text x="90" y="78" font-size="10.5" fill="var(--muted)">unchanged</text>
           <rect x="210" y="40" width="140" height="50" rx="8" fill="var(--core)" stroke="var(--core-line)"/>
-          <text x="280" y="62">Billing::</text><text x="280" y="78">OutboxWriter</text>
+          <text x="280" y="70">Billing writer</text>
           <rect x="400" y="40" width="140" height="50" rx="8" fill="var(--new)" stroke="var(--new-line)"/>
-          <text x="470" y="62">Outbox.enqueue!</text><text x="470" y="78" font-size="10.5" fill="var(--muted)">enqueue_many!</text>
+          <text x="470" y="70">Shared queue writer</text>
           <rect x="590" y="40" width="140" height="50" rx="2" fill="var(--new)" stroke="var(--new-line)"/>
-          <text x="660" y="62" font-family="IBM Plex Mono, monospace" font-size="12">outbox_events</text><text x="660" y="78" font-size="10.5" fill="var(--muted)">table, + origin</text>
+          <text x="660" y="62">Shared to-do list</text><text x="660" y="78" font-size="10.5" fill="var(--muted)">renamed table</text>
           <rect x="780" y="40" width="140" height="50" rx="2" fill="none" stroke="var(--muted)" stroke-dasharray="5 4"/>
-          <text x="850" y="62" font-family="IBM Plex Mono, monospace" font-size="12">billing_outbox</text><text x="850" y="78" font-size="10.5" fill="var(--muted)">view for old pods</text>
+          <text x="850" y="62">Old table name</text><text x="850" y="78" font-size="10.5" fill="var(--muted)">kept for old servers</text>
           <rect x="400" y="150" width="140" height="40" rx="8" fill="var(--host)" stroke="var(--muted)"/>
-          <text x="470" y="166">cron</text><text x="470" y="181" font-size="10.5" fill="var(--muted)">ReleaseHolds first</text>
+          <text x="470" y="166">Every-minute job</text><text x="470" y="181" font-size="10.5" fill="var(--muted)">frees stuck items first</text>
           <rect x="400" y="202" width="140" height="40" rx="8" fill="var(--new)" stroke="var(--new-line)"/>
-          <text x="470" y="218">admin Run Now</text><text x="470" y="233" font-size="10.5" fill="var(--muted)">no ReleaseHolds</text>
+          <text x="470" y="218">Admin button</text><text x="470" y="233" font-size="10.5" fill="var(--muted)">skips freeing stuck items</text>
           <rect x="590" y="165" width="140" height="50" rx="8" fill="var(--new)" stroke="var(--new-line)"/>
-          <text x="660" y="186">Outbox::</text><text x="660" y="202">Processor</text>
+          <text x="660" y="194">Shared processor</text>
           <rect x="780" y="165" width="140" height="50" rx="8" fill="var(--new)" stroke="var(--new-line)"/>
-          <text x="850" y="186">Subscribers</text><text x="850" y="202">.deliver</text>
+          <text x="850" y="194">Hands to listeners</text>
           <rect x="970" y="165" width="140" height="50" rx="8" fill="var(--core)" stroke="var(--core-line)"/>
-          <text x="1040" y="186">Billing::Events</text><text x="1040" y="202" font-size="10.5" fill="var(--muted)">subscribed in packs.rb</text>
+          <text x="1040" y="194">Billing listener</text>
           <rect x="970" y="290" width="140" height="50" rx="8" fill="var(--core)" stroke="var(--core-line)"/>
-          <text x="1040" y="311">Registry →</text><text x="1040" y="327">billing handlers</text>
+          <text x="1040" y="319">Billing handlers</text>
           <rect x="780" y="290" width="140" height="50" rx="8" fill="none" stroke="var(--muted)" stroke-dasharray="5 4"/>
           <text x="850" y="311">Shipping</text><text x="850" y="327" font-size="10.5" fill="var(--muted)">next PR</text>
         </g>
@@ -392,14 +373,14 @@
           <line x1="850" y1="215" x2="850" y2="288" stroke-dasharray="5 4"/>
         </g>
         <g font-family="IBM Plex Sans, sans-serif" font-size="11" fill="var(--muted)" text-anchor="middle">
-          <text x="185" y="57">enqueue!</text>
-          <text x="375" y="57">write_to</text>
+          <text x="185" y="57">writes</text>
+          <text x="375" y="57">passes</text>
           <text x="565" y="57">insert</text>
-          <text x="756" y="57">SELECT *</text>
+          <text x="756" y="57">reads</text>
           <text x="700" y="132">locks head</text>
           <text x="755" y="182">event</text>
           <text x="945" y="182">call</text>
-          <text x="1068" y="256">dispatch</text>
+          <text x="1068" y="256">calls</text>
           <text x="882" y="256">call</text>
         </g>
         <g font-family="IBM Plex Mono, monospace" font-size="11" font-weight="600" text-anchor="middle">
@@ -424,10 +405,9 @@
       <div class="post-actions ask"><button type="button" class="primary" data-ask="send">Go deeper</button><button type="button" data-ask="copy">Copy prompt</button><button type="button" data-ignore>Ignore</button><button type="button" data-expand>Show</button><span class="post-status" role="status"></span></div>
     </header>
     <div class="field plain"><b>In plain words</b><ul>
-      <li><strong>What the code does:</strong> when the queue processes a replayed event, it should mark it as a replay, so billing keeps its original date.</li>
-      <li><strong>What's wrong:</strong> older replayed events keep that mark inside the event's data, and the new code only looks at the new column, so it misses it.</li>
+      <li><strong>What happens:</strong> older replayed events keep that mark inside the event's data, and the new code only looks at the new column, so it misses it.</li>
       <li><strong>Example:</strong> a replay queued before the deploy runs after it; billing records it as if it happened today, and reports count old history as new revenue.</li>
-      <li><strong>Breaks anything today?:</strong> yes, once this ships, for replayed events still waiting in the queue during the deploy.</li>
+      <li><strong>Impact today:</strong> yes, once this ships, for replayed events still waiting in the queue during the deploy.</li>
       <li><strong>Fix:</strong> when building the event, fall back to the old mark if the new column is empty; later, copy the old mark into the new column.</li>
     </ul></div>
     <details class="tech"><summary>Technical detail</summary>
@@ -458,10 +438,9 @@ Event.new(**attrs)</pre>
       <div class="post-actions ask"><button type="button" class="primary" data-ask="send">Go deeper</button><button type="button" data-ask="copy">Copy prompt</button><button type="button" data-ignore>Ignore</button><button type="button" data-expand hidden>Show</button><span class="post-status" role="status"></span></div>
     </header>
     <div class="field plain"><b>In plain words</b><ul>
-      <li><strong>What the code does:</strong> during the deploy, the old code keeps using the old table name, which now points to a view (a saved query that looks like a table).</li>
-      <li><strong>What's wrong:</strong> a view has no primary key, so freshly started old-code processes can't look rows up by id.</li>
+      <li><strong>What happens:</strong> a view has no primary key, so freshly started old-code processes can't look rows up by id.</li>
       <li><strong>Example:</strong> the every-minute job starts on the old code mid-deploy and crashes on its first row, every minute, until the deploy finishes.</li>
-      <li><strong>Breaks anything today?:</strong> only for a few minutes per deploy, and nothing is recorded wrongly; it recovers on its own.</li>
+      <li><strong>Impact today:</strong> only for a few minutes per deploy, and nothing is recorded wrongly; it recovers on its own.</li>
       <li><strong>Fix:</strong> tell the old model its primary key is <code>id</code> in a tiny PR shipped first, or note the expected errors in the PR description.</li>
     </ul></div>
     <details class="tech"><summary>Technical detail</summary>
@@ -494,10 +473,9 @@ Could we ship `self.primary_key = "id"` on `Billing::Outbox` in a small PR first
       <div class="post-actions ask"><button type="button" class="primary" data-ask="send">Go deeper</button><button type="button" data-ask="copy">Copy prompt</button><button type="button" data-ignore>Ignore</button><button type="button" data-expand hidden>Show</button><span class="post-status" role="status"></span></div>
     </header>
     <div class="field plain"><b>In plain words</b><ul>
-      <li><strong>What the code does:</strong> admins have a Run Outbox Now button that processes the queue right away, usually after a fix.</li>
-      <li><strong>What's wrong:</strong> it used to release expired holds first, like the scheduled job does; the PR dropped that step.</li>
+      <li><strong>What happens:</strong> it used to release expired holds first, like the scheduled job does; the PR dropped that step.</li>
       <li><strong>Example:</strong> an admin presses it after a fix, but events waiting on a hold stay stuck until the scheduled job runs a minute later.</li>
-      <li><strong>Breaks anything today?:</strong> no real harm: a delay of up to a minute.</li>
+      <li><strong>Impact today:</strong> no real harm: a delay of up to a minute.</li>
       <li><strong>Fix:</strong> ask whether it was intentional; if not, let the host app run the release step before processing.</li>
     </ul></div>
     <details class="tech"><summary>Technical detail</summary>
@@ -522,10 +500,9 @@ Could we ship `self.primary_key = "id"` on `Billing::Outbox` in a small PR first
       <div class="post-actions ask"><button type="button" class="primary" data-ask="send">Go deeper</button><button type="button" data-ask="copy">Copy prompt</button><button type="button" data-ignore>Ignore</button><button type="button" data-expand hidden>Show</button><span class="post-status" role="status"></span></div>
     </header>
     <div class="field plain"><b>In plain words</b><ul>
-      <li><strong>What the code does:</strong> before processing a queued event, the code checks it's due: its retry time has passed.</li>
-      <li><strong>What's wrong:</strong> the same check is written in the processor and in the model, and the model's copy is never used.</li>
+      <li><strong>What happens:</strong> the same check is written in the processor and in the model, and the model's copy is never used.</li>
       <li><strong>Example:</strong> someone changes the rule in one place; the two copies disagree and some events get skipped.</li>
-      <li><strong>Breaks anything today?:</strong> no, both copies agree.</li>
+      <li><strong>Impact today:</strong> no, both copies agree.</li>
       <li><strong>Fix:</strong> use the model's <code>due?</code> and delete the copy.</li>
     </ul></div>
     <details class="tech"><summary>Technical detail</summary>

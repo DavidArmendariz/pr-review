@@ -100,16 +100,17 @@ Bots listed in `noise_logins` in the config are already dropped.
 
 ## 3. Understand the PR
 
-I know this repo's stack, but not every domain or subsystem. Don't assume I know
-how the area works today, or even that the subsystem exists. Before judging anything, work
-out from ticket, description, diff and the code on master:
+**Reader:** write the page for a technical manager or architect: someone who reads
+architecture and data flow, not code. Don't assume I know how the area works today, or even
+that the subsystem exists. Before judging anything, work out from ticket, description, diff
+and the code on master:
 - **Start here (zero context):** the subsystem the PR is built on, explained as if I have
   never heard of it: what it is for in one sentence, what its records mean in everyday
   words, **where its data is stored** (the tables, the columns that matter, any running
   totals), **how a record gets written** end to end (the real event → the code path →
   the row, numbered), and how one is undone or corrected. Read the pack or module's
   models, public API and schema for this, not only the files the PR touches. Test it:
-  could I follow the Background and the findings with only this section in my head? If a
+  could I follow the findings with only this section in my head? If a
   finding needs a concept (a place, a state, a pool, an IOU account), it belongs here.
 - **Worked example:** one concrete scenario with real-looking numbers (dollars, counts),
   shown as a small table of the records or balances before and after the PR's code runs.
@@ -120,7 +121,8 @@ out from ticket, description, diff and the code on master:
 - **Terms:** every name or piece of jargon the report will use that isn't plain for this stack:
   domain words (replay, stream, hold), the codebase's own names
   (`Billing::OutboxWriter`, "order services", "origin"), and patterns (transactional outbox,
-  compatibility view). Define each from the code, not from general knowledge.
+  compatibility view). Define each from the code, not from general knowledge. Then pick the plain
+  business name the page will use for each; the code name only appears in Technical detail.
 - **Problem:** what is wrong or missing today, and who feels it. Concrete, not "improves X".
 - **Fix:** how the change solves it: the mechanism, the main moving parts, the files that
   carry it. Mention migrations, flags, backfills and deploy ordering if present.
@@ -172,7 +174,7 @@ complete working review page (a fictional example PR), never from scratch or mem
 3. Edit the one `REVIEW` config block at the top of the `<script>`: `repo`, `number`,
    `commit` (head sha), `branch`, `page` (artifact URL; fill it in after the first publish
    and republish), `source` (the local file path), `me` (my GitHub login).
-4. Replace the content: `<title>`, header, sidebar links and counts, Start here, Background, What it
+4. Replace the content: `<title>`, header, sidebar links and counts, Start here, What it
    does, the diagram, every finding card, Dropped, the verdict and the review box text,
    keeping the markup patterns described below (class names and `data-*` attributes the
    scripts read).
@@ -184,55 +186,60 @@ the reference page must not contain any real repo, PR, person, ticket, code or l
 
 **Page sections, in order:**
 
+**Writing rules for the whole page** (they override anything below that conflicts):
+- **Concise.** Straight to the point. Cut background that a finding doesn't need. Budgets:
+  Start here ≤200 words plus the example table; What it does ≤3 Fix bullets; each In plain
+  words box 4 bullets of ≤35 words; verdict ≤3 sentences.
+- **No code words outside Technical detail.** Outside the folded Technical detail, the Post
+  to PR drafts and the review box (those go to developers), never write class, method,
+  column, flag, event or symbol names, and never lists like "wire_rows: issuer, commission".
+  Say what the thing does in plain words ("the step that repays IOUs only looks at issuer
+  and commission payouts"). Name a business concept instead of its table ("the ledger",
+  "issuer funds", "the IOU account"). Ticket and PR numbers are fine.
+- **Diagrams follow the same rule:** every box and arrow label is plain English describing
+  the role ("Treasury bookkeeping", "Escrow account", "event"), never a code identifier.
+
 1. **Header:** title, repo · author · head → base · +A −D, F files · links to the PR, the
    ticket and the diff. No verdict here: context comes first.
    **Sidebar:** wrap the page in `<div class="layout">` with a `<nav class="side">` before
    `.wrap`: PR, Diff and ticket links, then "On this page" links to each `<h2 id>`
-   (Start here, Background, What it does, Architecture, each findings group with its count, Dropped,
+   (Start here, What it does, Architecture, each findings group with its count, Dropped,
    Verdict). It sticks on the left at 1180px and wider and hides below that, where the
    header links remain. Copy the markup and the `.layout`/`.side` CSS from `reference-page.html`.
 2. **Start here** (`<h2 id="start">`, `<section class="start">`): the zero-context primer
-   from step 3, for a reader who has never heard of the subsystem. In order: what it is
-   (2-3 sentences; an everyday analogy is fine if every analogy word is mapped to the real
-   name, e.g. "jar = a `place` value on a `transfers` row"); **Where it's stored** (a small
-   table: table, key columns, what one row means); **How a record gets written** (a
-   numbered list from the real-world event to the committed row, naming the real methods);
-   **How it's undone** (one or two sentences); then the **Worked example** as a table of
-   balances or rows before → after. Keep it under ~400 words; this is the one section
-   allowed to be longer than the rest, because everything else depends on it.
-3. **Background:** how the specific area the PR touches works today, in 1-2 short paragraphs,
-   building on Start here. Then a **Key terms** list: 4-10 terms, each one
-   or two sentences saying what it is *in this codebase* and pointing at where it lives
-   (`path:line` link). Example: "**Enqueue sites:** the places in the host app that write
-   a billing event when an order changes state, e.g. a payment succeeding. They all
-   call `Billing::OutboxWriter.enqueue!`." Only terms the page actually uses.
-4. **What it does:** Problem (2-4 sentences), Fix (3-6 sentences naming key files as
-   `path:line`), Watch out for (deploy order, migrations, flags; omit if none). Write it
-   as a change from the Background: what was true before, what is true after.
-5. **Architecture diagram:** inline SVG, before → after, of the parts this PR touches:
+   from step 3, in plain words. One short paragraph on what the subsystem is, how its
+   records are stored and how a record is written and undone (business terms, no code
+   names); a small table of the concepts the findings use (e.g. the accounts money moves
+   between, each with a one-line meaning); then the **Example used on this page** as a
+   table of balances or records before → after. It replaces a separate Background and
+   Key terms list.
+3. **What it does:** Problem (1-2 sentences), Fix (≤3 bullets), Watch out for (deploy
+   order, stacked PRs, flags; omit if none). Plain words; file paths belong in the
+   findings' Technical detail.
+4. **Architecture diagram:** inline SVG, before → after, of the parts this PR touches:
    the components/packs/classes/tables involved and how calls or data flow between them.
    Show the old shape and the new shape side by side (or stacked on narrow screens),
    highlight what's new, moved or removed, and mark where each High/Medium finding sits
    with its number so the diagram doubles as a map of the findings. Draw the real
    mechanism from the code you read, not a generic box chart. If the PR is too small for
    an architecture view (a one-file fix), draw the data/control flow of the changed method
-   instead. Keep labels to class/table names, but every label must make sense to someone who
+   instead. Labels are plain-English roles (see the writing rules), and must make sense to someone who
    read only Start here: no bare letters or symbols (write "the $500 Treasury share", not
    "T"), and never a code-only state name without a short gloss. Draw "this code writes
    these rows" differently from "money/data moves here" (dashed vs solid, labelled in the
    legend), so an arrow from a class into a table is never read as money flowing out of
    the class. Start the caption with one "How to read" sentence (what the columns and
-   arrow styles mean) before saying what changed.
-6. **Findings**, three groups, each with a count badge and "None." when empty:
+   arrow styles mean) before saying what changed. Keep the caption to 1-2 sentences.
+5. **Findings**, three groups, each with a count badge and "None." when empty:
    - **New (from /code-review)**
    - **Already raised by BugBot**: thread link, open/resolved, Still valid | Fixed | Disagree
    - **Already raised by people**: grouped by person, their point in one line first
    **Simple first, detail on demand.** Each card opens with an **In plain words** box,
-   written when you build the page from the verified findings: five short bullets in
-   everyday language (what the code does, what's wrong in one sentence, a tiny example,
-   does it break anything today, the fix in a line or two), no file paths, any term
+   written when you build the page from the verified findings: four short bullets in
+   everyday language (**What happens**, **Example** using the page's example numbers,
+   **Impact today**, **Fix**), no file paths or code names, any term
    defined in a few words:
-   `<div class="field plain"><b>In plain words</b><ul><li><strong>What the code does:</strong> …</li>…</ul></div>`
+   `<div class="field plain"><b>In plain words</b><ul><li><strong>What happens:</strong> …</li>…</ul></div>`
    Everything technical below goes inside `<details class="tech"><summary>Technical detail</summary>…</details>`,
    folded by default. The Post to PR box and GitHub thread stay outside it.
    Each finding is a card, ordered by severity: severity badge, verdict
@@ -275,18 +282,18 @@ the reference page must not contain any real repo, PR, person, ticket, code or l
    **Only cards in "New (from /code-review)"** also get a **Post to PR box** (step 7):
    a textarea prefilled with a comment ready for GitHub, plus Post to PR, Copy and a
    link to the PR's diff. BugBot's and people's findings are already on the PR: no box.
-7. **Dropped:** collapsed `<details>`, one line per rejected finding and why.
-8. **Verdict:** last, after the findings, 1-2 sentences naming the blocking findings by
+6. **Dropped:** collapsed `<details>`, one line per rejected finding and why.
+7. **Verdict:** last, after the findings, 1-2 sentences naming the blocking findings by
    number, styled by outcome (blocking / mergeable with nits / mergeable). Right under it,
    the **review box** (step 7): a textarea prefilled with a review summary that matches
    the verdict, and Request changes / Comment / Approve buttons. Put the button that
    matches the verdict first and make it primary.
-9. **Footer:** head sha reviewed, /code-review level, date. Note that nothing goes to GitHub unless I press Post to PR.
+8. **Footer:** head sha reviewed, /code-review level, date. Note that nothing goes to GitHub unless I press Post to PR.
 
 Rules: escape all code and comment text before inserting it into HTML. No blockquotes.
 Plain language. Balance old and new context: each finding's **What breaks** first says
 in one sentence what the code did before (or what the caller expects), then what goes
-wrong now. A term not in Key terms gets a short inline gloss the first time it appears.
+wrong now. A term not in Start here gets a short plain gloss the first time it appears.
 Never introduce a variable, letter or abbreviation (T, R, X, "the share") without defining
 it in the same sentence; prefer concrete numbers from the worked example. Don't paste the
 whole report into chat.
