@@ -161,7 +161,13 @@ def start_review(key, repo, number, mode):
     label = "Update review" if mode == "update" else "Review"
     # The inbox already asked before a rebuild, so the skill must not ask again in a background session.
     mode_args = "rebuild confirmed" if mode == "rebuild" else mode
-    env = {**os.environ, "CLAUDE_CONFIG_DIR": account.claude_config_dir}
+    env = dict(os.environ)
+    # Setting CLAUDE_CONFIG_DIR to the default ~/.claude makes claude read ~/.claude/.claude.json,
+    # which lacks the workspace trust that ~/.claude.json holds, so leave it unset for the default.
+    if Path(account.claude_config_dir).resolve() == (Path.home() / ".claude").resolve():
+        env.pop("CLAUDE_CONFIG_DIR", None)
+    else:
+        env["CLAUDE_CONFIG_DIR"] = account.claude_config_dir
     result = subprocess.run(
         ["claude", "--bg", "-n", f"{label} #{number}", f"/custom-code-review {mode_args} https://github.com/{repo}/pull/{number}"],
         capture_output=True, text=True, timeout=60, cwd=path, env=env,
