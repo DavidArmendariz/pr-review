@@ -159,10 +159,12 @@ capabilities that expose it to others, and don't link it from the PR.**
 **File and URL.** Write the page to `<reviews_dir>/<repo-name>-<number>.html`. Keep a
 map of PR → page in `<reviews_dir>/index.json`:
 `{"example-org/storefront#1234": {"url": "https://claude.ai/...", "commit": "<reviewed head sha>", "reviewed_at": "YYYY-MM-DD"}}`
-(older entries may be a bare URL string; rewrite them in this shape). Write `commit` last,
-after the page is published: the review inbox treats a changed `commit` as "the update
-finished". If the PR already has a URL, read it (`Artifact action: "read"`) and republish
-to that `url`; otherwise publish new with `icon: "code"`, then save the entry.
+(older entries may be a bare URL string; rewrite them in this shape). Write `commit` after
+the page is published. Then, as the very last step of every run that has an index entry
+(a build, an update, a rebuild, or an update that stops at "no new commits"), set
+`"checked_at"` to the current UTC time (`date -u +%Y-%m-%dT%H:%M:%S+00:00`): the review
+inbox treats a `checked_at` later than the run's start as "the run finished". If the PR
+already has a URL, read it (`Artifact action: "read"`) and republish to that `url`; otherwise publish new with `icon: "code"`, then save the entry.
 Title: `PR <number> review`. Description: the PR title.
 
 **Building the page.** Start from `<skill dir>/reference-page.html`, a
@@ -466,7 +468,7 @@ commit. Never delete a card.
    `<reviews_dir>/<repo-name>-<n>.html` if they differ). `ArtifactData list` the
    `ignored` and `threads` collections. Get the new head (`NEW`) with
    `gh pr view <n> -R <repo> --json headRefOid`. If `NEW == OLD`, only run a thread sync,
-   say "no new commits", and stop.
+   set the entry's `checked_at` (see "File and URL"), say "no new commits", and stop.
 2. **Start /code-review** on the PR (same level as before, default medium) in the
    background, as in step 1. While it runs:
 3. **Re-check every existing card** that isn't already fixed, against `NEW` (read the code
@@ -498,7 +500,7 @@ commit. Never delete a card.
    - Verdict and review box: count only open, non-ignored findings, and lead with the
      change, e.g. "2 fixed, 1 still blocking (1), 1 new". Set `data-blocking` again.
 6. **Publish to the same URL**, run a thread sync, then update the `index.json` entry's
-   `commit` to `NEW` and `reviewed_at` to today. If you improved the page's markup or
+   `commit` to `NEW`, `reviewed_at` to today, and `checked_at` to now. If you improved the page's markup or
    scripts along the way, port those changes into `reference-page.html` as in step 5 of
    "Building the page" (fictional content stays; never copy a real review over it).
 7. **Chat:** three lines: what got fixed, what's still open, what's new, plus the link.
