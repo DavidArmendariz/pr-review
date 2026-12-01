@@ -116,14 +116,28 @@ def review_entry(reviews, key):
     return entry or {}
 
 
+def checked_since(reviews, key, started):
+    """The skill stamps checked_at (UTC ISO) at the end of every run, even one with no new commits."""
+    checked = review_entry(reviews, key).get("checked_at")
+    try:
+        checked_at = datetime.datetime.fromisoformat(checked) if checked else None
+    except ValueError:
+        return False
+    if checked_at and checked_at.tzinfo is None:
+        checked_at = checked_at.replace(tzinfo=datetime.timezone.utc)
+    return checked_at is not None and checked_at >= started
+
+
 def generating_state(reviews):
-    """Finished once the index points at a page for a newer commit (or a first page appears), else times out."""
+    """Finished once the skill stamps checked_at after the start, the index points at a page for a
+    newer commit, or a first page appears; else times out."""
     def still_running(key, entry):
-        too_old = now_utc() - datetime.datetime.fromisoformat(entry["started"]) > GEN_STALE_AFTER
+        started = datetime.datetime.fromisoformat(entry["started"])
+        too_old = now_utc() - started > GEN_STALE_AFTER
         first_page_written = not entry["had_review"] and key in reviews
         current = review_entry(reviews, key).get("commit")
         commit_moved = entry.get("from_commit") is not None and current not in (None, entry["from_commit"])
-        return not too_old and not first_page_written and not commit_moved
+        return not too_old and not first_page_written and not commit_moved and not checked_since(reviews, key, started)
 
     with GEN_LOCK:
         current = read_json(GEN_FILE)
