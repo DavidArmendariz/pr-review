@@ -46,8 +46,13 @@ account you'll list (`gh auth login`, once per account).
    generate reviews for.
 3. Run `./setup.sh` again. It links the skill into the `skills/` folder of every Claude Code
    profile in `config.json`, so `/custom-code-review` works from inside any repo, and checks
-   that `gh` is logged in as each account's GitHub user. The links store this folder's full
-   path: if you move or re-clone the folder, run `./setup.sh` again to repair them.
+   that `gh` is logged in as each account's GitHub user. It also adds a permission rule to
+   each profile's `settings.json` that allows the skill's `submit_review.py`: the review
+   box's buttons reach Claude as page comments, and without the rule auto mode blocks the
+   submit. That rule lets any session in the profile submit a review through the script,
+   which only submits while the PR is still at the reviewed commit. The links and the rule
+   store this folder's full path: if you move or re-clone the folder, run `./setup.sh` again
+   to repair them.
 4. Trust each repo checkout once in each Claude Code profile you'll review it with (start
    `claude` or `claude-personal` there and accept the prompt), since the inbox starts its
    background review sessions inside the checkout.
@@ -64,13 +69,18 @@ to change the tool itself.
   the skill in a background session under the right account.
 - Skill: in Claude Code, `/custom-code-review <PR URL>` (`update` to catch up with new commits,
   `rebuild` to start over). It refuses to run a PR from the wrong account's session.
+- Page buttons (Post to PR, Approve / Request changes / Comment, Go deeper, Sync) are
+  answered by the session that last published the page. Every run republishes the page,
+  including an update with no new commits, so the newest session answers. If that session
+  has ended, a press still shows "Sent to Claude" but nothing answers it: run Update review
+  from the inbox, then press again.
 
 ## Layout
 
 - `server.py`, `index.html`: the inbox.
 - `.claude/skills/custom-code-review/`: the skill, its scripts and `reference-page.html`, the
   template every review page starts from (a fictional example review, not a real PR).
-- `setup.sh`: first-time setup and link repair.
+- `setup.sh`: first-time setup, link repair and the `submit_review.py` permission rule.
 - `config.json` (gitignored), `config.example.json`.
 - `reviews/` (gitignored): generated page sources, `index.json` (PR → page and reviewed
   commit), thread maps.

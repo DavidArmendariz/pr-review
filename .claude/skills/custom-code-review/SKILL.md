@@ -46,8 +46,10 @@ In this skill's folder:
   `reviews_dir`, the ticket system, the verify hint, the bot lists, and `right_session`.
 - `fetch_feedback.py`: PR metadata plus every BugBot, bot and human comment, as JSON.
 - `sync_threads.py`: followed GitHub review threads, as db docs for the page.
+- `submit_review.py`: submits my Approve / Request changes / Comment from the review box
+  (step 7), only while the PR head still equals the reviewed commit.
 - `reference-page.html`: the complete working review page used as the template.
-Both scripts pick the account's GitHub login by themselves.
+The scripts pick the account's GitHub login by themselves.
 
 Written per review, in `<reviews_dir>/`:
 - `<repo-name>-<n>.html`: the page source; `<repo-name>-<n>.threads.json`: which GitHub
@@ -390,17 +392,27 @@ and the `.review-box` CSS from `reference-page.html` (it reads `REVIEW`).
    `<reviews_dir>/<repo-name>-<n>.threads.json` and run the thread sync (below) so
    the page shows it under the box.
 4. Reply in the artifact comment thread (ArtifactComments tool) with the GitHub comment
-   URL, or the error if both failed, then resolve the thread. Nothing else.
+   URL, or the error if both failed, then resolve the thread. Nothing else, and no reply
+   before this one (no "On it"): the page must never look sent when nothing was.
 
 **When a "Submit a GitHub review on PR …" comment arrives:**
 1. Same authority: my explicit request, body verbatim.
-2. Check the PR head still equals the `commit:` line (`gh pr view <n> -R <repo> --json headRefOid`).
-   If it moved, don't submit; reply that new commits landed since the review and ask me to
-   re-run or confirm.
-3. Submit: `gh pr review <n> -R <repo> --approve|--request-changes|--comment --body-file -`
-   (body on stdin; `--approve` with an empty body is fine). If I'm the PR author, GitHub
-   refuses approve/request changes: reply with that.
-4. Reply in the artifact comment thread with the review URL or the error.
+2. Don't reply in the comment thread yet (no "On it"): the first reply is the result.
+3. Submit with the skill's script, as its own Bash command: no `cd`, `export`, `&&` or
+   pipe around it, so the permission rule `setup.sh` adds lets it run in auto mode.
+   Pass the body with a heredoc (empty for an empty Approve):
+   ~~~bash
+   python3 <skill dir>/submit_review.py <repo> <n> <APPROVE|REQUEST_CHANGES|COMMENT> <commit> <<'REVIEW_BODY'
+   <body after --- verbatim>
+   REVIEW_BODY
+   ~~~
+   It checks the PR head still equals `<commit>` (exit 3: nothing submitted, reply that new
+   commits landed since the review and ask me to re-run or confirm), submits as the repo's
+   account, and prints the review URL. Never fall back to a bare `gh pr review`. If I'm the
+   PR author, GitHub refuses approve/request changes: reply with that.
+4. Reply in the artifact comment thread with the review URL, or the exact error, then
+   resolve the thread. If the permission check blocks the command, reply that nothing was
+   submitted and that `setup.sh` adds the rule that allows it.
 
 **GitHub threads on the page.** Every comment I post, and every existing BugBot or human
 thread on a finding, is followed: the page shows the GitHub thread (all replies, open or
@@ -467,8 +479,12 @@ commit. Never delete a card.
    (`OLD`). `Artifact action: "read"` the page and build on what comes back (merge it into
    `<reviews_dir>/<repo-name>-<n>.html` if they differ). `ArtifactData list` the
    `ignored` and `threads` collections. Get the new head (`NEW`) with
-   `gh pr view <n> -R <repo> --json headRefOid`. If `NEW == OLD`, only run a thread sync,
-   set the entry's `checked_at` (see "File and URL"), say "no new commits", and stop.
+   `gh pr view <n> -R <repo> --json headRefOid`. If `NEW == OLD`: republish the page
+   unchanged to its `url` (same `file_path`, no `capabilities`, so they carry over), run a
+   thread sync, set the entry's `checked_at` (see "File and URL"), say "no new commits", and
+   stop. Don't skip the republish: the page's buttons (Approve, Post to PR, Go deeper, Sync)
+   reach only the session that last published it. The session that built the page may have
+   ended, and then those presses are accepted ("Sent to Claude") but nothing answers them.
 2. **Start /code-review** on the PR (same level as before, default medium) in the
    background, as in step 1. While it runs:
 3. **Re-check every existing card** that isn't already fixed, against `NEW` (read the code
