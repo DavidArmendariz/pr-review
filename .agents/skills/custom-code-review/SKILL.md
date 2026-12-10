@@ -34,8 +34,7 @@ the review box, and the review inbox submits exactly the text I sent.
 
 ## Files
 
-This skill lives in the pr-review folder at `.agents/skills/custom-code-review/` (linked from
-`.claude/skills/` for Claude Code), next to the
+This skill lives in the pr-review folder at `.agents/skills/custom-code-review/`, next to the
 review inbox (`server.py`), `config.json` (gitignored; `config.example.json` shows the
 shape) and `reviews/`. Run Claude Code (`claude` or `claude-personal`) inside that folder,
 or link the skill into `~/.claude/skills` / `~/.claude-personal/skills` to use it anywhere.
