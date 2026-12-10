@@ -50,6 +50,7 @@ REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 MODES = {"update": "Update review", "rebuild": "Review", "requests": "Go deeper", "opinion": "Second opinion"}
 VIDEO_CHUNK = 1 << 20
+STYLE_MAX_CHARS = 20000
 GH_CACHE = {}
 GH_CACHE_LOCK = threading.Lock()
 GH_CACHE_SECONDS = 30 * 60
@@ -458,6 +459,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(502, {"error": str(error)})
         if path == "/api/reviewers":
             return self.send(200, self.reviewers_for(parse_qs(urlparse(self.path).query).get("key", [""])[0]))
+        if path == "/api/style":
+            style = review_config.STYLE_FILE
+            return self.send(200, {"text": style.read_text() if style.is_file() else "", "exists": style.is_file(),
+                                   "example": (HERE / "style.example.md").read_text(), "path": str(style)})
         if path == "/api/skill":
             return self.send(200, (reviewers.SKILL_DIR / "SKILL.md").read_bytes(), "text/plain; charset=utf-8")
         if path.startswith("/runs/"):
@@ -528,6 +533,16 @@ class Handler(BaseHTTPRequestHandler):
         return {**reviewers.choices(), "reviewer": entry.get("reviewer"), "opinions": entry.get("opinions", []),
                 "generating": generating_state(reviews).get(key)}
 
+    def save_style(self, body):
+        text = body.get("text")
+        if not isinstance(text, str) or len(text) > STYLE_MAX_CHARS:
+            return self.send(400, {"error": f"the style must be text under {STYLE_MAX_CHARS} characters"})
+        style = review_config.STYLE_FILE
+        temp = style.with_suffix(".md.tmp")
+        temp.write_text(text.strip() + "\n" if text.strip() else "")
+        temp.replace(style)
+        return self.send(200, {"saved": True})
+
     def save_settings(self, body):
         enabled = body.get("enabled")
         if not isinstance(enabled, list) or not isinstance(body.get("default"), str):
@@ -576,7 +591,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlparse(self.path).path
         page_api = PAGE_API_RE.match(path)
-        allowed = path in ("/api/done", "/api/generate", "/api/settings") or (page_api and page_api.group(2) != "db")
+        allowed = path in ("/api/done", "/api/generate", "/api/settings", "/api/style") or (page_api and page_api.group(2) != "db")
         # Custom header forces a CORS preflight, so other sites can't write here, post to GitHub or start sessions.
         if not allowed or not self.local_host() or self.headers.get("X-PR-Review") != "1":
             return self.send(404, {"error": "not found"})
@@ -591,6 +606,8 @@ class Handler(BaseHTTPRequestHandler):
         repo, _, number = str(body.get("key", "")).partition("#")
         if path == "/api/settings":
             return self.save_settings(body)
+        if path == "/api/style":
+            return self.save_style(body)
         if path == "/api/generate":
             return self.generate(body.get("key", ""), repo, number, body.get("mode"), body.get("reviewer"))
         sha = body.get("sha")

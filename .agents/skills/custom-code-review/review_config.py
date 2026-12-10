@@ -19,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 REVIEWS_DIR = ROOT / "reviews"
+STYLE_FILE = Path(os.environ.get("PR_REVIEW_STYLE", ROOT / "style.md"))
 OVERRIDABLE = ("bugbot_logins", "noise_logins", "ticket", "verify_hint")
 DEFAULTS = {
     "accounts": [],
@@ -104,6 +105,7 @@ def main():
         "verify_hint": account["verify_hint"],
         "bugbot_logins": account["bugbot_logins"],
         "noise_logins": account["noise_logins"],
+        "style": str(STYLE_FILE) if STYLE_FILE.is_file() and STYLE_FILE.read_text().strip() else None,
     }, sys.stdout, indent=1)
     print()
 

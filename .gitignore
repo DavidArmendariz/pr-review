@@ -6,3 +6,5 @@ reviews/
 state/
 __pycache__/
 .DS_Store
+# Your review style (see style.example.md).
+style.md

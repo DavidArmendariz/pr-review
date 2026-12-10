@@ -53,6 +53,9 @@ def prompt_for(repo, number, commit, page_file, history, question):
         "Answer briefly and directly in Markdown, lead with the answer, and point at code as `path:line` "
         "with a short snippet when it helps. Say so when you aren't sure.",
     ]
+    style = review_config.STYLE_FILE
+    if style.is_file() and style.read_text().strip():
+        lines.append(f"My review preferences are in {style}; read it and match its voice and what I care about.")
     if history:
         lines.append("\nThe conversation so far:")
         for message in history[-HISTORY_TURNS:]:
@@ -110,7 +113,7 @@ class Chat:
     def answer(self, name, answer_id, pending, reviewer, prompt, checkout, env):
         started = time.monotonic()
         try:
-            text = reviewers.ask(reviewer, prompt, checkout, env, extra_dirs=[review_config.REVIEWS_DIR])
+            text = reviewers.ask(reviewer, prompt, checkout, env, extra_dirs=[review_config.REVIEWS_DIR, review_config.ROOT])
             state = "done"
         except reviewers.ReviewerError as error:
             text, state = str(error), "failed"

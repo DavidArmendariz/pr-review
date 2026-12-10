@@ -47,6 +47,16 @@ Claude runs are `claude --bg` sessions (`claude attach <id>`); Cursor and Codex 
 child processes of the inbox with a log link on the row. Cursor and Codex send the code they
 read to their own providers: check that's allowed for each repo.
 
+## Your review style
+
+The skill is shared; preferences aren't. Each person keeps a `style.md` at the root of this
+folder (gitignored), edited in Settings or by hand, starting from `style.example.md`: what to
+look for and skip, what counts as blocking, how GitHub comments should sound and how much to
+explain. Reviews, updates, second opinions and chat answers all follow it. It can't change the
+page format, the buttons, the scripts, the check that findings are real or the rule that
+nothing goes to GitHub without a press. Without one, the skill's defaults apply.
+`PR_REVIEW_STYLE` points at another file.
+
 ## Ask about a PR
 
 Each review page has a chat button at the bottom right. Pick who answers (any reviewer switched

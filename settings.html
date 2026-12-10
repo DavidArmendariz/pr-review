@@ -49,6 +49,17 @@
   details.tool-group .list { margin-top: 4px; max-height: 360px; overflow: auto; }
   .item .added { color: var(--muted); font-size: 13px; }
   button.add-link { font: inherit; font-size: 13px; background: none; border: none; color: var(--accent); padding: 0; cursor: pointer; }
+  #style { width: 100%; min-height: 320px; resize: vertical; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+    background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+  #style:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .row-actions { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+  .btn { font: inherit; font-size: 13px; height: 34px; padding: 0 14px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--card); color: var(--text); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .hint-inline { font-size: 12.5px; color: var(--muted); }
+  .hint-inline.ok { color: var(--good); } .hint-inline.err { color: var(--bad); }
+  .hint code { font-size: 12px; background: var(--chip); border-radius: 4px; padding: 0 4px; }
   #status { font-size: 12.5px; color: var(--muted); }
   #status.ok { color: var(--good); } #status.err { color: var(--bad); }
   details.skill > summary { cursor: pointer; font-weight: 600; font-size: 15px; }
@@ -81,6 +92,19 @@
       <summary>Browse all models by tool</summary>
       <div id="browse"></div>
     </details>
+  </div>
+
+  <div class="section">
+    <h2>Your review style</h2>
+    <p class="hint">What you care about, how strict to be and how your GitHub comments should sound. Every review,
+      update, second opinion and chat answer follows it. It can't change the page layout or the buttons.
+      Saved on this Mac only (<code id="style-path">style.md</code>), never committed.</p>
+    <textarea id="style" spellcheck="false" placeholder="No style yet: reviews use the skill's defaults."></textarea>
+    <div class="row-actions">
+      <button class="btn primary" id="style-save" disabled>Save style</button>
+      <button class="btn" id="style-example" hidden>Start from the example</button>
+      <span id="style-status" class="hint-inline"></span>
+    </div>
   </div>
 
   <div class="section">
@@ -225,7 +249,67 @@ async function loadSkill() {
   }
 }
 
+let styleSaved = "";
+let styleExample = "";
+const styleBox = document.getElementById("style");
+const styleSave = document.getElementById("style-save");
+const styleExampleButton = document.getElementById("style-example");
+
+function styleState(text, kind = "") {
+  const el = document.getElementById("style-status");
+  el.textContent = text;
+  el.className = "hint-inline " + kind;
+}
+
+function styleChanged() {
+  const dirty = styleBox.value !== styleSaved;
+  styleSave.disabled = !dirty;
+  styleExampleButton.hidden = !!styleBox.value.trim();
+  if (dirty) styleState("Unsaved changes");
+}
+
+async function loadStyle() {
+  try {
+    const body = await (await fetch("/api/style")).json();
+    styleSaved = body.text;
+    styleExample = body.example;
+    styleBox.value = body.text;
+    const pathEl = document.getElementById("style-path");
+    pathEl.textContent = body.path.split("/").pop();
+    pathEl.title = body.path;
+    styleChanged();
+  } catch (error) {
+    console.error(error);
+    styleState(error.message, "err");
+  }
+}
+
+styleBox.addEventListener("input", styleChanged);
+styleExampleButton.addEventListener("click", () => { styleBox.value = styleExample; styleChanged(); styleBox.focus(); });
+styleSave.addEventListener("click", async () => {
+  styleSave.disabled = true;
+  styleState("Saving…");
+  try {
+    const res = await fetch("/api/style", { method: "POST", headers: { "Content-Type": "application/json", "X-PR-Review": "1" },
+      body: JSON.stringify({ text: styleBox.value }) });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error);
+    styleSaved = styleBox.value;
+    styleChanged();
+    styleState("Saved. The next review uses it.", "ok");
+  } catch (error) {
+    console.error(error);
+    styleSave.disabled = false;
+    styleState("Not saved: " + error.message, "err");
+  }
+});
+window.addEventListener("beforeunload", event => { if (styleBox.value !== styleSaved) event.preventDefault(); });
+document.addEventListener("keydown", event => {
+  if ((event.metaKey || event.ctrlKey) && event.key === "s" && document.activeElement === styleBox) { event.preventDefault(); if (!styleSave.disabled) styleSave.click(); }
+});
+
 loadSettings();
+loadStyle();
 const script = document.createElement("script");
 script.src = "https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js";
 script.onload = loadSkill;

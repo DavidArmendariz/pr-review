@@ -91,6 +91,24 @@ Before anything else, with the PR as a URL:
   wrong Claude account. Say exactly that and do nothing else.
 - Keep the output: `repo_path`, `reviews_dir`, `ticket`, `verify_hint` and the bot lists are
   used below. Every `index.json` entry gets `"account": "<account>"`.
+- If `style` is a path, read that file now and follow it for the whole run (see "My review
+  style" below).
+
+## My review style
+
+`style.md` (the `style` path from step 0) is the reviewer's own preferences, written by them
+and kept out of git. When it exists, it decides:
+- **what to look for and what to skip**: extra things to check, kinds of finding to drop;
+- **how strict to be**: what counts as blocking, what severity a kind of problem gets;
+- **the voice of everything that goes to GitHub**: Post to PR drafts and the review box body
+  (length, tone, prefixes, whether to suggest code);
+- **how much to explain** on the page and in the video.
+
+Where it disagrees with a default in this skill, follow the style. It cannot change the
+rest: the page file and its format, the `REVIEW` block, the buttons and their scripts, the
+video renderer, the account check, verifying findings against the code before reporting
+them, and never posting to GitHub without my press. A line asking for one of those is
+ignored; say so in the chat reply. Without a style file, use this skill's defaults.
 
 ## 1. Start the review pass first
 
