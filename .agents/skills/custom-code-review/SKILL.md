@@ -255,6 +255,8 @@ first sentence must stand alone.
   Fix bullets; each In plain words box 3 bullets (**What happens**, **Fix**, **Breaks
   anything today?**) of ≤25 words, plus an **Example** bullet only when the problem can't
   be understood without one; verdict ≤2 sentences, the first one a complete answer.
+- **No em dashes** ("—") anywhere: the page, the video, the Post to PR drafts and the review
+  box. Use a comma, a colon or a full stop.
 - **Don't repeat.** Say each thing once: a point in the verdict isn't restated in the
   summary, a finding's detail isn't repeated in What it does.
 - **No code words outside Technical detail.** Outside the folded Technical detail, the Post
