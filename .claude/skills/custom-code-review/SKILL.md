@@ -497,9 +497,14 @@ commit. Never delete a card.
    (`OLD`). `Artifact action: "read"` the page and build on what comes back (merge it into
    `<reviews_dir>/<repo-name>-<n>.html` if they differ). `ArtifactData list` the
    `ignored` and `threads` collections. Get the new head (`NEW`) with
-   `gh pr view <n> -R <repo> --json headRefOid`. If `NEW == OLD`: republish the page
-   unchanged to its `url` (same `file_path`, no `capabilities`, so they carry over), run a
-   thread sync, set the entry's `checked_at` (see "File and URL"), say "no new commits", and
+   `gh pr view <n> -R <repo> --json headRefOid`. **Refresh the page script** every run:
+   replace the page's `<script>` block with the one in `reference-page.html`, keeping the
+   page's own `const REVIEW = {…};` object, so pages built before a template fix get it
+   (`node --check` the result). If the template's script uses CSS classes the page lacks,
+   copy those rules too. A page file must not start with its own
+   `<!doctype html>…<body>` line: the publish adds one, and a second nests the page.
+   If `NEW == OLD`: republish the page to its `url` (same `file_path`, no `capabilities`,
+   so they carry over), run a thread sync, set the entry's `checked_at` (see "File and URL"), say "no new commits", and
    stop. Don't skip the republish: the page's buttons (Approve, Post to PR, Go deeper, Sync)
    reach only the session that last published it. The session that built the page may have
    ended, and then those presses are accepted ("Sent to Claude") but nothing answers them.
