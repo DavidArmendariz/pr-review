@@ -509,6 +509,134 @@ CHAT_WIDGET = r"""
 """
 
 
+LEAN = r"""
+<style>
+  .lean-summary { border: 1px solid var(--line, #2c3330); background: var(--surface, #1a1e1c); border-radius: 12px;
+    padding: 16px 18px; margin: 18px 0 8px; display: grid; gap: 12px; }
+  .lean-summary .row { display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: baseline; }
+  .lean-summary .label { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #98a39d); font-weight: 600; }
+  .lean-summary .value { font-size: 15px; line-height: 1.5; }
+  .lean-summary .verdict-word { font-weight: 700; }
+  .lean-summary.blocking .verdict-word { color: var(--high, #f0706a); }
+  .lean-summary.nits .verdict-word { color: var(--med, #e0a84a); }
+  .lean-summary.ok .verdict-word { color: var(--ok, #6fc285); }
+  .lean-summary ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+  .lean-summary li a { color: var(--fg, #e4e8e5); text-decoration: none; }
+  .lean-summary li a:hover { color: var(--accent, #6cc4ad); }
+  .lean-summary li .pill { margin-right: 6px; }
+  .lean-summary .none { color: var(--muted, #98a39d); }
+  .lean-summary .none a { color: var(--accent, #6cc4ad); }
+  details.lean-background { border: 1px solid var(--line, #2c3330); border-radius: 12px; padding: 0 18px; margin: 22px 0; }
+  details.lean-background > summary { cursor: pointer; padding: 14px 0; font-weight: 600; list-style: none; color: var(--fg, #e4e8e5); }
+  details.lean-background > summary::-webkit-details-marker { display: none; }
+  details.lean-background > summary::before { content: "▸  "; color: var(--muted, #98a39d); }
+  details.lean-background[open] > summary::before { content: "▾  "; }
+  details.lean-background > summary .hint { color: var(--muted, #98a39d); font-weight: 400; margin-left: 6px; }
+  details.lean-background[open] { padding-bottom: 14px; }
+  article.finding.folded:not(.waiting):not(.ignored) > :not(header) { display: none; }
+  article.finding.folded:not(.waiting):not(.ignored) header .ask { display: none; }
+  article.finding.folded:not(.waiting):not(.ignored) { padding-block: 12px; }
+  article.finding:not(.waiting):not(.ignored) header h3 { cursor: pointer; }
+  article.finding:not(.waiting):not(.ignored) header h3::after { content: "  ▾"; color: var(--muted, #98a39d); font-weight: 400; }
+  article.finding.folded:not(.waiting):not(.ignored) header h3::after { content: "  ▸"; }
+</style>
+<script>
+(function () {
+  const wrap = document.querySelector(".wrap") || document.body;
+  const OPEN_KEY = "lean-open:" + location.pathname;
+  const opened = new Set(JSON.parse(sessionStorage.getItem(OPEN_KEY) || "[]"));
+  const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const cards = [...document.querySelectorAll("article.finding")];
+  const cardKey = card => card.dataset.card || card.querySelector("h3")?.textContent.trim();
+
+  function saveOpen() { sessionStorage.setItem(OPEN_KEY, JSON.stringify([...opened])); }
+  function setOpen(card, open) {
+    card.classList.toggle("folded", !open);
+    open ? opened.add(cardKey(card)) : opened.delete(cardKey(card));
+    saveOpen();
+  }
+  cards.forEach(card => {
+    card.classList.toggle("folded", !opened.has(cardKey(card)));
+    card.querySelector("header h3")?.addEventListener("click", () => {
+      if (card.classList.contains("waiting") || card.classList.contains("ignored")) return;
+      setOpen(card, card.classList.contains("folded"));
+    });
+  });
+
+  const background = ["start", "what", "architecture"].map(id => document.getElementById(id)).filter(Boolean);
+  if (background.length) {
+    const details = document.createElement("details");
+    details.className = "lean-background";
+    details.innerHTML = '<summary>Background<span class="hint">what the code does, the diagram, the terms</span></summary>';
+    const first = background[0];
+    const stopIds = new Set(["start", "what", "architecture"]);
+    first.before(details);
+    let node = first;
+    while (node && !(node.tagName === "H2" && !stopIds.has(node.id))) {
+      const next = node.nextElementSibling;
+      if (node.classList?.contains("sync-bar")) { node = next; continue; }
+      details.append(node);
+      node = next;
+    }
+  }
+
+  document.querySelectorAll("h2").forEach(h2 => {
+    const count = h2.querySelector(".count");
+    if (!count || count.textContent.trim() !== "0" || !h2.id) return;
+    const hide = [h2];
+    let node = h2.nextElementSibling;
+    while (node && node.tagName !== "H2" && !node.matches(".sync-bar, .review-box, .verdict, article, section, figure, details")) {
+      hide.push(node);
+      node = node.nextElementSibling;
+    }
+    hide.forEach(el => { el.hidden = true; });
+    document.querySelectorAll(`nav.side a[href="#${CSS.escape(h2.id)}"]`).forEach(link => { link.hidden = true; });
+  });
+
+  function openTarget(id) {
+    const target = id && document.getElementById(id);
+    if (!target) return;
+    const inBackground = target.closest("details.lean-background");
+    if (inBackground) inBackground.open = true;
+    const card = target.closest("article.finding");
+    if (card) setOpen(card, true);
+  }
+  document.addEventListener("click", event => {
+    const link = event.target.closest('a[href^="#"]');
+    if (link) openTarget(link.getAttribute("href").slice(1));
+  });
+  if (location.hash) openTarget(location.hash.slice(1));
+
+  if (document.querySelector(".lean-summary")) return;
+  const verdictBox = document.querySelector(".verdict");
+  const verdictText = (verdictBox?.innerText || "").trim();
+  const word = (verdictBox?.querySelector("strong")?.innerText || verdictText.split(/[.:]/)[0] || "").trim().replace(/\.$/, "");
+  const rest = verdictText.slice(verdictText.indexOf(word) + word.length).replace(/^[.:]\s*/, "");
+  const firstSentence = rest.split(/(?<=\.)\s/)[0] || "";
+  const outcome = verdictBox?.classList.contains("ok") ? "ok" : verdictBox?.classList.contains("nits") ? "nits" : "blocking";
+  const open = cards.filter(card => !card.classList.contains("waiting") && !card.classList.contains("ignored") && card.dataset.status !== "fixed");
+  const sev = card => (card.querySelector(".pill")?.className.match(/sev-(\w+)/) || [, "low"])[1];
+  const order = { high: 0, medium: 1, med: 1, low: 2, nit: 3 };
+  open.sort((a, b) => (order[sev(a)] ?? 2) - (order[sev(b)] ?? 2));
+  cards.forEach((card, i) => { if (!card.id) card.id = "finding-" + (card.dataset.card || i); });
+  const summaryText = typeof REVIEW !== "undefined" && REVIEW.summary ? REVIEW.summary : "";
+  const needs = open.slice(0, 3).map(card => {
+    const pill = card.querySelector(".pill");
+    return `<li><a href="#${esc(card.id)}">${pill ? pill.outerHTML : ""}${esc(card.querySelector("h3")?.textContent.trim())}</a></li>`;
+  }).join("") + (open.length > 3 ? `<li class="none">and ${open.length - 3} more below</li>` : "");
+  const box = document.createElement("section");
+  box.className = "lean-summary " + outcome;
+  box.innerHTML = (summaryText ? `<div class="row"><span class="label">What it does</span><span class="value">${esc(summaryText)}</span></div>` : "")
+    + (verdictBox ? `<div class="row"><span class="label">Verdict</span><span class="value"><span class="verdict-word">${esc(word)}.</span> ${esc(firstSentence)}</span></div>` : "")
+    + `<div class="row"><span class="label">Needs you</span><span class="value">${open.length ? `<ul>${needs}</ul>`
+      : '<span class="none">Nothing open. <a href="#verdict">Review it below</a>.</span>'}</span></div>`;
+  const anchor = document.querySelector("section.video") || wrap.querySelector(".links")?.nextElementSibling || wrap.querySelector("h2");
+  anchor ? anchor.before(box) : wrap.prepend(box);
+})();
+</script>
+"""
+
+
 def render(name):
     html = source(name).read_text()
     shim = SHIM.replace("__NAME__", json.dumps(name))
@@ -518,7 +646,7 @@ def render(name):
         page = None
     if page:
         key = json.dumps(f"{page[0]}#{page[1]}").replace("<", "\\u003c")
-        tools = TOOLS.replace("__KEY__", key) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name))
+        tools = LEAN + TOOLS.replace("__KEY__", key) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name))
         end = html.lower().rfind("</body>")
         html = html[:end] + tools + html[end:] if end >= 0 else html + tools
     if html.lstrip()[:9].lower() == "<!doctype":

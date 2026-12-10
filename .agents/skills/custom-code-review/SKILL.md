@@ -226,7 +226,9 @@ complete working review page (a fictional example PR), never from scratch or mem
    all the buttons (Post to PR, review box, Go deeper, Copy prompt, Ignore, quiet-thread
    collapse, GitHub threads, Sync).
 3. Edit the one `REVIEW` config block at the top of the `<script>`: `repo`, `number`,
-   `commit` (head sha), `branch`, `source` (the local file path), `me` (my GitHub login).
+   `commit` (head sha), `branch`, `source` (the local file path), `me` (my GitHub login),
+   `summary` (what the PR does in one plain sentence of at most 25 words, no code names; the
+   inbox shows it at the top of the page).
 4. Replace the content: `<title>`, header, sidebar links and counts, Start here, What it
    does, the diagram, every finding card, Dropped, the verdict and the review box text,
    keeping the markup patterns described below (class names and `data-*` attributes the
@@ -239,10 +241,22 @@ the reference page must not contain any real repo, PR, person, ticket, code or l
 
 **Page sections, in order:**
 
+**How the page is read.** The inbox shows a summary at the top (your `summary`, the
+verdict's first sentence and the open findings), folds Start here, What it does and the
+diagram into one "Background" line, shows each finding as one line until clicked, and hides
+groups with no findings. So the reader sees the title of every finding first and opens only
+what they need: each title must say the problem on its own, in plain words, in at most 12
+words ("Export permission on one deal shows the whole company's account"), and the verdict's
+first sentence must stand alone.
+
 **Writing rules for the whole page** (they override anything below that conflicts):
-- **Concise.** Straight to the point. Cut background that a finding doesn't need. Budgets:
-  Start here ≤200 words plus the example table; What it does ≤3 Fix bullets; each In plain
-  words box 4 bullets of ≤35 words; verdict ≤3 sentences.
+- **Short.** Less is better: if a sentence doesn't change what I'd do, cut it. Budgets:
+  Start here ≤120 words, and its table only when a finding needs the terms; What it does ≤3
+  Fix bullets; each In plain words box 3 bullets (**What happens**, **Fix**, **Breaks
+  anything today?**) of ≤25 words, plus an **Example** bullet only when the problem can't
+  be understood without one; verdict ≤2 sentences, the first one a complete answer.
+- **Don't repeat.** Say each thing once: a point in the verdict isn't restated in the
+  summary, a finding's detail isn't repeated in What it does.
 - **No code words outside Technical detail.** Outside the folded Technical detail, the Post
   to PR drafts and the review box (those go to developers), never write class, method,
   column, flag, event or symbol names, and never lists like "wire_rows: issuer, commission".
@@ -288,9 +302,9 @@ the reference page must not contain any real repo, PR, person, ticket, code or l
    - **Already raised by BugBot**: thread link, open/resolved, Still valid | Fixed | Disagree
    - **Already raised by people**: grouped by person, their point in one line first
    **Simple first, detail on demand.** Each card opens with an **In plain words** box,
-   written when you build the page from the verified findings: four short bullets in
-   everyday language (**What happens**, **Example** using the page's example numbers,
-   **Impact today**, **Fix**), no file paths or code names, any term
+   written when you build the page from the verified findings: three short bullets in
+   everyday language (**What happens**, **Fix**, **Breaks anything today?**, plus **Example**
+   using the page's example numbers only when needed), no file paths or code names, any term
    defined in a few words:
    `<div class="field plain"><b>In plain words</b><ul><li><strong>What happens:</strong> …</li>…</ul></div>`
    Everything technical below goes inside `<details class="tech"><summary>Technical detail</summary>…</details>`,
@@ -364,20 +378,27 @@ a voice explaining each move. The page's `section.video` (from `reference-page.h
 it once it exists.
 
 1. **Scene:** write `<reviews_dir>/<repo-name>-<n>.scene.html`: an HTML fragment (a
-   `<style>`, the markup, a `<script>`) for a 1600x900 frame, dark background, large text
-   (24px or more), bottom 100px left empty for the caption bar the renderer adds. Draw the
-   same boxes and arrows as the page's architecture diagram, in plain words, and mark what
-   the PR adds or changes in a second colour. Define `window.show = i => {…}` so that step
-   `i` shows everything up to `i` and highlights step `i` (everything else dimmed, not
-   hidden, from step 0 onwards, so the viewer always sees the whole picture). No external
-   images or fonts.
+   `<style>`, the markup, a `<script>`) for a 1600x900 frame, dark background, bottom 100px
+   left empty for the caption bar the renderer adds. **Keep it simple enough to read at a
+   glance:**
+   - **At most 5 boxes.** Merge or drop parts until it fits; the video tells the story,
+     it isn't the full architecture.
+   - **Each box has one label of 1 to 3 everyday words, at 34px or more** ("The issuer",
+     "Export button", "Background job", "CSV file"). No subtitles, no second line, no code
+     names, no abbreviations.
+   - **Arrows carry no text**, or one word at most. No legend: what the PR adds is simply
+     drawn in the accent colour.
+   - One idea per step: step `i` lights up the box or arrow the narration is about, and
+     everything else is dimmed (not hidden), so the eye always knows where to look.
+   Define `window.show = i => {…}` for that. The words that explain go in the caption and
+   the voice, not in the boxes. No external images or fonts.
 2. **Steps:** write `<reviews_dir>/<repo-name>-<n>.steps.json`: 4 to 8
    `{"caption": "...", "say": "..."}` objects telling the story in order: the problem
    today, what triggers the flow, what each piece does, what the PR changes, the main risk
    a finding points at, and the verdict. One sentence each, plain words, no code names.
-   `caption` is on screen (at most about 14 words); `say` is spoken and may be a little
+   `caption` is on screen (at most about 12 words); `say` is spoken and may be a little
    longer; spell out what a voice would mangle ("C S V", "Reg C F"). Keep the whole video
-   under about 90 seconds.
+   under about 60 seconds.
 3. **Render:** `python3 <skill dir>/review_video.py <repo> <n>` (add `--force` to redo an
    unchanged scene). It prints `{seconds, steps, voice, has_audio}` and writes
    `<repo-name>-<n>.mp4`. It skips the render when the scene and steps are unchanged.
@@ -535,7 +556,7 @@ commit. Never delete a card.
    (`page_db.py list <repo> <n> ignored`, then `threads`). Get the new head (`NEW`) with
    `gh pr view <n> -R <repo> --json headRefOid`. **Refresh the page script** every run:
    replace the page's `<script>` block with the one in `reference-page.html`, keeping the
-   page's own `const REVIEW = {…};` object, so pages built before a template fix get it
+   page's own `const REVIEW = {…};` object (add a `summary` to it if it has none), so pages built before a template fix get it
    (`node --check` the result). If the template's script uses CSS classes the page lacks,
    copy those rules too.
    If `NEW == OLD`: save the refreshed page, and if `<reviews_dir>/<repo-name>-<n>.mp4` doesn't
