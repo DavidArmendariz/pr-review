@@ -7,158 +7,177 @@
 <style>
   :root {
     --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5f6b7a; --border: #e2e6eb;
-    --accent: #2f6fde; --bad: #c8352b; --good: #3c7a4a; --chip: #eef1f5; --code: #f1f3f6;
+    --accent: #2f6fde; --bad: #c8352b; --good: #3c7a4a; --chip: #eef1f5; --code: #f1f3f6; --hover: #f3f6fb;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #111418; --card: #1a1e24; --text: #e6e9ee; --muted: #93a0b0; --border: #2a3039;
-      --accent: #6c9cf0; --bad: #f0706a; --good: #6fc285; --chip: #242a33; --code: #20262e; }
+      --accent: #6c9cf0; --bad: #f0706a; --good: #6fc285; --chip: #242a33; --code: #20262e; --hover: #222831; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-  main { max-width: 920px; margin: 0 auto; padding: 24px 16px 64px; }
-  header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  main { max-width: 720px; margin: 0 auto; padding: 24px 16px 64px; }
+  header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 24px; }
   h1 { font-size: 20px; margin: 0; flex: 1; }
-  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 28px 0 8px; font-weight: 600; }
   a { color: var(--accent); }
-  .sub { color: var(--muted); font-size: 13px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; margin-bottom: 10px; }
-  .engine-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
-  .engine-head strong { font-size: 15px; }
-  .filter { font: inherit; font-size: 13px; border: 1px solid var(--border); background: var(--bg); color: var(--text);
-    border-radius: 6px; padding: 3px 8px; margin-left: auto; width: 200px; }
-  .models { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 16px; }
-  .model { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 13.5px; }
-  .model .id { color: var(--muted); font-size: 12px; }
-  .model .default, .model .make-default { margin-left: auto; font-size: 12px; white-space: nowrap; }
-  .model .default { color: var(--good); font-weight: 600; }
-  .model .make-default { visibility: hidden; }
-  .model:hover .make-default { visibility: visible; }
-  .bar { position: sticky; bottom: 0; background: var(--bg); padding: 10px 0; display: flex; gap: 12px; align-items: center; border-top: 1px solid var(--border); }
-  button { font: inherit; font-size: 13px; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 6px; padding: 5px 14px; cursor: pointer; }
-  button:disabled { opacity: .55; cursor: default; }
-  button.link { background: none; border: none; color: var(--accent); padding: 0; font-size: 13px; }
-  .ok { color: var(--good); } .err { color: var(--bad); }
-  details.skill > summary { cursor: pointer; font-weight: 600; }
+  .section { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+  .section h2 { font-size: 15px; margin: 0 0 2px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+  select, input[type=search] { font: inherit; border: 1px solid var(--border); background: var(--bg); color: var(--text);
+    border-radius: 7px; padding: 6px 10px; width: 100%; }
+  select:focus, input[type=search]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .list { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .item { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--border); }
+  .item:first-child { border-top: none; }
+  .tool { font-size: 11.5px; color: var(--muted); background: var(--chip); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+  .name { flex: 1; min-width: 0; }
+  .name .id { color: var(--muted); font-size: 12px; margin-left: 6px; }
+  .badge { font-size: 12px; color: var(--good); font-weight: 600; }
+  button.link { font: inherit; font-size: 13px; background: none; border: none; color: var(--muted); padding: 0; cursor: pointer; }
+  button.link:hover { color: var(--bad); }
+  .add { margin-top: 12px; }
+  .results { margin-top: 6px; max-height: 320px; overflow: auto; }
+  .results .item { cursor: pointer; }
+  .results .item:hover, .results .item.active { background: var(--hover); }
+  .results .plus { color: var(--accent); font-size: 13px; }
+  .empty { padding: 10px 12px; color: var(--muted); font-size: 13px; }
+  #status { font-size: 12.5px; color: var(--muted); }
+  #status.ok { color: var(--good); } #status.err { color: var(--bad); }
+  details.skill > summary { cursor: pointer; font-weight: 600; font-size: 15px; }
   #skill { margin-top: 10px; }
   #skill pre { white-space: pre-wrap; word-break: break-word; background: var(--code); border-radius: 6px; padding: 10px 12px; font-size: 12.5px; }
   #skill code { background: var(--code); border-radius: 4px; padding: 0 4px; font-size: 12.5px; }
   #skill pre code { background: none; padding: 0; }
-  #skill h1 { font-size: 18px; } #skill h2 { font-size: 14px; text-transform: none; letter-spacing: 0; color: var(--text); margin-top: 22px; }
-  #skill h3 { font-size: 14px; }
+  #skill h1 { font-size: 18px; } #skill h2 { font-size: 15px; margin-top: 22px; } #skill h3 { font-size: 14px; }
 </style>
 </head>
 <body>
 <main>
-  <header><h1>Settings</h1><a href="/">Back to the inbox</a></header>
-  <p class="sub">Tick the models you want in the reviewer dropdowns. The default runs when you don't pick one. Lists come from each tool on this Mac.</p>
+  <header><h1>Settings</h1><span id="status"></span><a href="/">Back to the inbox</a></header>
 
-  <h2>Reviewers</h2>
-  <div id="engines">Loading…</div>
-  <div class="bar"><button id="save" disabled>Save</button><span id="status" class="sub"></span></div>
+  <div class="section">
+    <h2>Default reviewer</h2>
+    <p class="hint">Runs a review when you don't pick someone else in the inbox.</p>
+    <select id="default"></select>
+  </div>
 
-  <h2>Review skill</h2>
-  <div class="card">
-    <details class="skill" open>
-      <summary>custom-code-review/SKILL.md</summary>
+  <div class="section">
+    <h2>Reviewers in the dropdowns</h2>
+    <p class="hint">The models the inbox and review pages offer.</p>
+    <div class="list" id="enabled"></div>
+    <div class="add">
+      <input type="search" id="find" placeholder="Add a model: search Cursor, Claude Code and Codex" autocomplete="off">
+      <div class="list results" id="results" hidden></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <details class="skill">
+      <summary>Review skill (custom-code-review/SKILL.md)</summary>
       <div id="skill">Loading…</div>
     </details>
   </div>
 </main>
 <script>
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const MAX_RESULTS = 40;
 let catalog = [];
-let enabled = new Set();
+let byId = new Map();
+let enabled = [];
 let current = null;
-const expanded = new Set();
-const filters = {};
+let active = 0;
+
+const modelName = m => m.label.split(" · ").slice(1).join(" · ");
+const toolTag = m => `<span class="tool">${esc(m.engine_label)}</span>`;
 
 function render() {
-  const engines = [...new Set(catalog.map(m => m.engine))];
-  document.getElementById("engines").innerHTML = engines.map(engine => {
-    const all = catalog.filter(m => m.engine === engine);
-    const on = all.filter(m => enabled.has(m.id)).length;
-    const term = (filters[engine] || "").toLowerCase();
-    const models = all.filter(m => term ? (m.label + " " + m.id).toLowerCase().includes(term) : (expanded.has(engine) || enabled.has(m.id)))
-      .sort((a, b) => enabled.has(b.id) - enabled.has(a.id));
-    const toggle = term || all.length === on ? "" : `<button class="link" data-expand="${esc(engine)}">${expanded.has(engine) ? "Show only the ones on" : `Show all ${all.length}`}</button>`;
-    return `<div class="card" data-engine="${esc(engine)}">
-      <div class="engine-head"><strong>${esc(all[0].engine_label)}</strong><span class="sub">${on} of ${all.length} on</span>${toggle}
-        <input class="filter" type="search" placeholder="Find a model" data-filter="${esc(engine)}" value="${esc(filters[engine] || "")}"></div>
-      <div class="models">${models.map(m => `<label class="model" data-name="${esc((m.label + " " + m.id).toLowerCase())}">
-        <input type="checkbox" data-id="${esc(m.id)}" ${enabled.has(m.id) ? "checked" : ""}>
-        <span>${esc(m.label.split(" · ").slice(1).join(" · "))} <span class="id">${esc(m.model)}</span></span>
-        ${m.id === current ? '<span class="default">Default</span>'
-          : enabled.has(m.id) ? `<button class="link make-default" data-default="${esc(m.id)}">Make default</button>` : ""}
-      </label>`).join("") || '<span class="sub">No model matches.</span>'}</div>
-    </div>`;
-  }).join("") || "No reviewers found. Install Claude Code, Cursor's agent or Codex.";
+  document.getElementById("default").innerHTML = enabled.map(id => byId.get(id)).filter(Boolean)
+    .map(m => `<option value="${esc(m.id)}" ${m.id === current ? "selected" : ""}>${esc(m.label)}</option>`).join("");
+  document.getElementById("enabled").innerHTML = enabled.map(id => byId.get(id) || { id, label: id, engine_label: "?", model: id })
+    .map(m => `<div class="item">${toolTag(m)}<span class="name">${esc(modelName(m) || m.model)}<span class="id">${esc(m.model)}</span></span>
+      ${m.id === current ? '<span class="badge">Default</span>' : `<button class="link" data-remove="${esc(m.id)}">Remove</button>`}</div>`).join("");
+  renderResults();
 }
 
-function markDirty(text) {
-  document.getElementById("save").disabled = false;
-  document.getElementById("status").textContent = text || "Unsaved changes";
-  document.getElementById("status").className = "sub";
+function renderResults() {
+  const box = document.getElementById("results");
+  const words = document.getElementById("find").value.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) { box.hidden = true; return; }
+  const hits = catalog.filter(m => !enabled.includes(m.id) && words.every(w => (m.label + " " + m.id).toLowerCase().includes(w)));
+  active = Math.min(active, Math.max(0, hits.length - 1));
+  box.hidden = false;
+  box.innerHTML = hits.slice(0, MAX_RESULTS).map((m, i) =>
+    `<div class="item ${i === active ? "active" : ""}" data-add="${esc(m.id)}">${toolTag(m)}<span class="name">${esc(modelName(m))}<span class="id">${esc(m.model)}</span></span><span class="plus">Add</span></div>`).join("")
+    + (hits.length > MAX_RESULTS ? `<div class="empty">${hits.length - MAX_RESULTS} more: keep typing to narrow it down.</div>` : "")
+    || '<div class="empty">No model matches.</div>';
 }
 
-document.addEventListener("change", event => {
-  const el = event.target;
-  if (el.dataset.id) {
-    el.checked ? enabled.add(el.dataset.id) : enabled.delete(el.dataset.id);
-    if (!el.checked && el.dataset.id === current) { enabled.add(current); el.checked = true; markDirty("The default reviewer stays on. Make another one the default first."); return; }
-    render();
-    markDirty();
-  }
-});
-document.addEventListener("input", event => {
-  const engine = event.target.dataset.filter;
-  if (!engine) return;
-  filters[engine] = event.target.value;
-  const at = event.target.selectionStart;
-  render();
-  const box = document.querySelector(`[data-filter="${engine}"]`);
-  box.focus();
-  box.setSelectionRange(at, at);
-});
-document.addEventListener("click", event => {
-  const pick = event.target.dataset?.default;
-  if (pick) { event.preventDefault(); current = pick; render(); markDirty(); return; }
-  const engine = event.target.dataset?.expand;
-  if (!engine) return;
-  expanded.has(engine) ? expanded.delete(engine) : expanded.add(engine);
-  render();
-});
+function status(text, kind = "") {
+  const el = document.getElementById("status");
+  el.textContent = text;
+  el.className = kind;
+}
 
-document.getElementById("save").onclick = async () => {
-  const button = document.getElementById("save");
-  const status = document.getElementById("status");
-  button.disabled = true;
+async function save() {
+  status("Saving…");
   try {
     const res = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json", "X-PR-Review": "1" },
-      body: JSON.stringify({ default: current, enabled: [...enabled] }) });
+      body: JSON.stringify({ default: current, enabled }) });
     const body = await res.json();
     if (!res.ok) throw new Error(body.error);
-    enabled = new Set(body.settings.enabled);
+    enabled = body.settings.enabled;
     current = body.settings.default;
     render();
-    status.textContent = "Saved"; status.className = "ok";
+    status("Saved", "ok");
   } catch (error) {
     console.error(error);
-    button.disabled = false;
-    status.textContent = "Not saved: " + error.message; status.className = "err";
+    status("Not saved: " + error.message, "err");
   }
-};
+}
+
+function add(id) {
+  if (!enabled.includes(id)) enabled.push(id);
+  const find = document.getElementById("find");
+  find.value = "";
+  active = 0;
+  render();
+  find.focus();
+  save();
+}
+
+document.getElementById("default").addEventListener("change", event => { current = event.target.value; render(); save(); });
+document.getElementById("find").addEventListener("input", () => { active = 0; renderResults(); });
+document.getElementById("find").addEventListener("keydown", event => {
+  const rows = [...document.querySelectorAll("#results [data-add]")];
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    active = Math.max(0, Math.min(rows.length - 1, active + (event.key === "ArrowDown" ? 1 : -1)));
+    renderResults();
+    document.querySelector("#results .active")?.scrollIntoView({ block: "nearest" });
+  } else if (event.key === "Enter" && rows[active]) {
+    add(rows[active].dataset.add);
+  } else if (event.key === "Escape") {
+    event.target.value = "";
+    renderResults();
+  }
+});
+document.addEventListener("click", event => {
+  const row = event.target.closest("[data-add]");
+  if (row) return add(row.dataset.add);
+  const remove = event.target.dataset?.remove;
+  if (remove) { enabled = enabled.filter(id => id !== remove); render(); save(); }
+});
 
 async function loadSettings() {
   try {
-    const res = await fetch("/api/settings");
-    const body = await res.json();
+    const body = await (await fetch("/api/settings")).json();
     catalog = body.catalog;
-    enabled = new Set(body.settings.enabled);
+    byId = new Map(catalog.map(m => [m.id, m]));
+    enabled = body.settings.enabled;
     current = body.settings.default;
     render();
   } catch (error) {
     console.error(error);
-    document.getElementById("engines").innerHTML = `<span class="err">${esc(error.message)}</span>`;
+    status(error.message, "err");
   }
 }
 
@@ -167,12 +186,11 @@ async function loadSkill() {
   try {
     const text = await (await fetch("/api/skill")).text();
     const body = text.replace(/^---\n[\s\S]*?\n---\n/, "");
-    if (window.marked) box.innerHTML = window.marked.parse(body, { headerIds: false });
-    else box.innerHTML = `<pre>${esc(text)}</pre>`;
+    box.innerHTML = window.marked ? window.marked.parse(body) : `<pre>${esc(text)}</pre>`;
     box.querySelectorAll("a").forEach(a => { a.target = "_blank"; a.rel = "noopener"; });
   } catch (error) {
     console.error(error);
-    box.innerHTML = `<span class="err">${esc(error.message)}</span>`;
+    box.innerHTML = `<span style="color: var(--bad)">${esc(error.message)}</span>`;
   }
 }
 
