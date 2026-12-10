@@ -70,7 +70,6 @@
   <div id="list"></div>
 </main>
 <script>
-const REFRESH_MS = 5 * 60 * 1000;
 const DEFAULT_OPEN = ["you", "following", "mine"];
 const toggled = new Map();
 let accountsData = [];
@@ -285,7 +284,6 @@ document.addEventListener("toggle", event => {
   if (id) toggled.set(id, event.target.open);
 }, true);
 document.getElementById("refresh").onclick = load;
-setInterval(load, REFRESH_MS);
 load();
 </script>
 </body>
