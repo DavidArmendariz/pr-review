@@ -676,11 +676,17 @@ couldn't be shown and why, or omit>", "reason": "<why there is no video, for ski
    stop before anything that posts to the PR or waits for me). Check every expected result
    in code and list each in `checks`. A check that fails is the point of the demo: keep
    recording, set its `ok` to false and the status to `failed`.
+   **The last screen decides.** The flow's end result (the file, the saved record, the
+   success state) is itself a check. If the video ends on an error, a "Failed" badge or a
+   failure message, that check is `ok: false` and the status is `failed`, whatever the
+   cause, even a limit of the local setup. Never call a flow verified when its last screen
+   shows a failure. When you believe the local setup caused it, find the error in the
+   copy's logs and quote it in `left_out`; without that evidence, say the cause is unknown.
 7. **Nothing that needs me.** Never wait for a sign-in or an answer. Leave out any part
    that needs my login to another service and name it in `left_out`.
 8. Save one H.264 MP4 (flows joined) as `<reviews_dir>/<repo-name>-<n>.demo.mp4`. Look at a
    middle and a last frame before finishing: no error page, no login screen, no real names.
-9. **A failed check becomes a finding:** add it as a card in the page's New findings group
+9. **A failed check becomes a finding** unless the logs show the local setup caused it: add it as a card in the page's New findings group
    (step 6 markup, with a Post to PR box) and one sentence in the verdict. Otherwise leave
    the page file alone.
 10. **Clean up:** stop what you started, as `demo_hint` says. Post nothing to GitHub. Set
