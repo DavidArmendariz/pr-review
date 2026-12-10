@@ -1,7 +1,7 @@
 ---
 name: custom-code-review
 description: Personal PR review. Runs /code-review on a pull request, collects what BugBot and teammates already said on it, and explains the PR (the problem, how it fixes it, an architecture diagram) plus every finding with code pointers and a possible fix, keeping my findings separate from BugBot's and people's. Reports as a private Artifact page. Use when the user runs /custom-code-review [level] <PR number|URL>, or asks for "my review" / "the full review" of a PR.
-argument-hint: "[update|rebuild [confirmed]] [low|medium|high|xhigh] <PR number or URL>"
+argument-hint: "[update|rebuild [confirmed]|requests] [low|medium|high|xhigh] <PR number or URL>"
 ---
 
 # Custom code review
@@ -14,7 +14,8 @@ URL. With no PR, use the current branch's PR (`gh pr view --json number`). A bar
 means the repo of the current directory.
 
 **Mode:** `update` re-checks an existing review against the PR's new commits (step 9);
-`rebuild` builds the page from scratch (steps 1-7). With no mode: `update` when
+`rebuild` builds the page from scratch (steps 1-7); `requests` handles the page's
+queued presses (step 7, "`requests` mode"). With no mode: `update` when
 `<reviews_dir>/index.json` already has this PR, otherwise a fresh build.
 
 **Rebuild over an existing page asks first**, unless the arguments include `confirmed`
@@ -377,21 +378,32 @@ findings as a short numbered list, each with its fix; mergeable with nits → on
 approving plus the nits; mergeable → empty or one line. Copy the second `<script>` IIFE
 and the `.review-box` CSS from `reference-page.html` (it reads `REVIEW`).
 
-**Acknowledge every page request in the page db.** The page can't read comment replies
-(the comments API is write-only), and `canSendToClaude()` says "available" for any session
-holding a watch, even one that has stopped answering. So the page counts a Post, review or
-Go deeper press as handled only through the `acks` collection, keyed by the comment's
-thread id (the id in the notification):
-1. **First tool call** when the request arrives, before any other work:
-   `ArtifactData set`, collection `acks`, doc id `<thread id>`,
-   data `{"state": "working", "at": "<ISO time>"}`. If it doesn't land within 2 minutes of
-   the press, the page tells me nothing happened and to run Update review.
-2. **Last step**, before replying in the thread: `ArtifactData update` on the same doc with
-   the `version` the set returned as `if_version`, data
-   `{"state": "done", "url": "<GitHub URL, if any>"}`, or
-   `{"state": "failed", "error": "<one short line>"}` when nothing reached GitHub.
-   Never write `done` unless the post, review or card update actually happened.
-Sync requests don't need one.
+**Page requests live in the page db.** Every Post to PR, review-box or Go deeper press
+writes `requests/<id>` in the page db (`{key, text, created_at}`; `text` is the request,
+in the formats below). It also wakes a Claude session watching the page when there is one,
+with a comment whose first line is `request: <id>`. Local sessions usually can't be woken,
+so most requests wait for the inbox's **Process page requests** (`requests` mode below).
+The page shows a press as done only through `acks/<id>`, so for every request you handle:
+1. **First write**, before any other work: `acks/<id>` = `{"state": "working", "at":
+   "<ISO time>"}` (ArtifactData `set`, or the `db_write` tool; whichever this session has).
+2. **Last write**: update that doc (pin the version the first write returned) to
+   `{"state": "done", "url": "<GitHub URL, if any>"}`, or `{"state": "failed", "error":
+   "<one short line>"}` when nothing reached GitHub. Never write `done` unless the post,
+   review or card update actually happened.
+3. If it came as a comment, reply in its thread with the result and resolve it.
+
+**Never handle a request twice.** Skip any `id` whose ack is `done` or `failed`. A
+`working` ack older than 30 minutes means its session died: before redoing a post or a
+review, check GitHub for it (my comment with the same body on that path, or my review at
+that commit) and, if it's there, just write `done` with its URL.
+
+**`requests` mode** (the inbox's Process page requests, `/custom-code-review requests
+<PR>`): load the page `url` from `index.json`, list the `requests` and `acks` collections,
+and handle every request without a final ack, oldest first, by its `text`: a "Post this
+to GitHub PR …" request, a "Submit a GitHub review on PR …" request, or a "Go deeper on
+this finding …" request (step 8, without a comment thread). Then set the entry's
+`checked_at` (see "File and URL") so the inbox shows the run finished, and say in chat
+what each request became. No requests waiting: say so, set `checked_at`, stop.
 
 **When a "Post this to GitHub PR …" comment arrives** in this session from the page:
 1. It's my explicit request to post that exact text; no extra confirmation needed. Post
@@ -464,10 +476,10 @@ review threads of PR …" comment arrives):
 
 The card already explains it simply, so a **Go deeper** press (an artifact comment
 starting "Go deeper on this finding from my /custom-code-review …"), a pasted Copy prompt, or
-any "explain this finding more" asks for the real mechanism. When it arrives as a
-comment, acknowledge it (`working`, see "Acknowledge every page request"), answer in that
-comment thread (under 4,000 characters), update the card, republish, write `done`, then
-resolve the thread.
+any "explain this finding more" asks for the real mechanism. From the page, acknowledge it
+(`working`, see "Page requests live in the page db"), update the card, republish, then
+write `done`. When it came as a comment, also answer in that thread (under 4,000
+characters) and resolve it.
 
 1. **Verify before explaining.** Read the code at the reviewed commit and on master, and
    test the claim when it can be tested (a probe in the project's dev environment as the

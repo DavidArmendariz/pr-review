@@ -172,7 +172,7 @@ def start_review(key, repo, number, mode):
     path = account.repos.get(repo)
     if not path or not Path(path).is_dir():
         raise RuntimeError(f"no local checkout configured for {repo} in the {account.name} account's repos")
-    label = "Update review" if mode == "update" else "Review"
+    label = {"update": "Update review", "requests": "Page requests"}.get(mode, "Review")
     # The inbox already asked before a rebuild, so the skill must not ask again in a background session.
     mode_args = "rebuild confirmed" if mode == "rebuild" else mode
     env = dict(os.environ)
@@ -401,7 +401,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, {"ok": True})
 
     def generate(self, key, repo, number, mode):
-        if not REPO_RE.match(repo) or not number.isdigit() or mode not in ("update", "rebuild"):
+        if not REPO_RE.match(repo) or not number.isdigit() or mode not in ("update", "rebuild", "requests"):
             return self.send(400, {"error": "bad key or mode"})
         if key in generating_state(read_json(REVIEWS_INDEX)):
             return self.send(409, {"error": "a review is already being generated for this PR"})

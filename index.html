@@ -98,11 +98,12 @@ function reviewActions(pr) {
   }
   if (pr.generating) {
     const mins = Math.max(0, Math.round((Date.now() - new Date(pr.generating.started)) / 60000));
-    const verb = pr.generating.mode === "update" ? "Updating review" : pr.reviewUrl ? "Rebuilding" : "Generating";
+    const verb = pr.generating.mode === "update" ? "Updating review" : pr.generating.mode === "requests" ? "Processing page requests" : pr.reviewUrl ? "Rebuilding" : "Generating";
     parts.push(`<span class="gen" title="Click the command to copy it">${verb}… ${mins}m · <code data-copy="claude attach ${esc(pr.generating.id)}">claude attach ${esc(pr.generating.id)}</code></span>`);
   } else if (pr.canGenerate && pr.reviewUrl) {
     const primary = pr.commitsSinceReview > 0 ? ' class="primary"' : "";
     parts.push(`<button${primary} data-generate="${esc(pr.key)}" data-mode="update" title="Re-check each finding against the new code and look for new problems">Update review</button>`);
+    parts.push(`<button data-generate="${esc(pr.key)}" data-mode="requests" title="Post or submit what you pressed on the review page that no session has answered yet">Process page requests</button>`);
     parts.push(`<button data-generate="${esc(pr.key)}" data-mode="rebuild" title="Build the page again from scratch">Rebuild</button>`);
   } else if (pr.canGenerate) {
     parts.push(`<button data-generate="${esc(pr.key)}" data-mode="rebuild">Generate review</button>`);

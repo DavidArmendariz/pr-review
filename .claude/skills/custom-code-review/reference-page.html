@@ -571,9 +571,9 @@ const REVIEW = {
   me: "your-github-login",
   bugbot: ["cursor", "cursor[bot]"],
 };
-// A request sent to Claude counts only once the answering session writes the page db doc
-// acks/<thread id>: "working" on receipt, then "done" or "failed". Otherwise an idle
-// watch shows "Sent" while nothing happens.
+// Every press is saved as requests/<id> in the page db; the session that handles it writes
+// acks/<id>: "working", then "done" or "failed". A session watching the page is woken too.
+// Without one, the request waits for the inbox's Process page requests.
 const Acks = (function () {
   const PICKUP_MS = 120000;
   const GRACE_MS = 5000;
@@ -593,14 +593,44 @@ const Acks = (function () {
   }
   const keyFor = key => "pending:" + REVIEW.number + ":" + REVIEW.commit + ":" + key;
   function pending(key) {
-    try { return JSON.parse(local.get(keyFor(key)) || "null"); } catch (e) { return null; }
-  }
-  function remember(key, threadId) {
-    local.set(keyFor(key), JSON.stringify({ threadId, sentAt: Date.now() }));
+    let sent = null;
+    try { sent = JSON.parse(local.get(keyFor(key)) || "null"); } catch (e) { console.error(e); }
+    if (sent && sent.id) return sent;
+    if (sent) local.remove(keyFor(key));
+    return null;
   }
   function forget(key) { local.remove(keyFor(key)); }
+  async function available() { return Boolean(await db()); }
 
-  // handlers: working(), done(ack), failed(ack), silent(), unconfirmed()
+  async function wake(comments, anchorEl, text) {
+    if (!comments) return false;
+    try {
+      if ((await comments.canSendToClaude()) !== "available") return false;
+      const anchor = await comments.anchorFor(anchorEl);
+      await comments.sendToClaude({ anchor, text: text.slice(0, 3900) });
+      return true;
+    } catch (error) {
+      console.error(error);
+      return false;
+    }
+  }
+
+  async function send(key, text, comments, anchorEl) {
+    const store = await db();
+    if (!store) {
+      const error = new Error("page db unavailable");
+      error.code = "unavailable";
+      throw error;
+    }
+    const id = "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    await store.doc("requests/" + id).set({ key, text, created_at: new Date().toISOString() });
+    const sent = { id, sentAt: Date.now(), woke: false };
+    local.set(keyFor(key), JSON.stringify(sent));
+    sent.woke = await wake(comments, anchorEl, "request: " + id + "\n" + text);
+    local.set(keyFor(key), JSON.stringify(sent));
+  }
+
+  // handlers: working(), done(ack), failed(ack), queued(afterWake)
   function follow(key, handlers) {
     const sent = pending(key);
     if (!sent) return false;
@@ -615,18 +645,20 @@ const Acks = (function () {
       forget(key);
     };
     db().then(store => {
-      if (over) return;
-      if (!store) { finish(); handlers.unconfirmed(); return; }
-      timer = setTimeout(() => {
-        if (over || picked) return;
-        finish();
-        handlers.silent();
-      }, Math.max(GRACE_MS, PICKUP_MS - (Date.now() - sent.sentAt)));
-      unsubscribe = store.doc("acks/" + sent.threadId).onSnapshot(snap => {
+      if (over || !store) return;
+      if (sent.woke) {
+        timer = setTimeout(() => {
+          if (!over && !picked) handlers.queued(true);
+        }, Math.max(GRACE_MS, PICKUP_MS - (Date.now() - sent.sentAt)));
+      } else {
+        handlers.queued(false);
+      }
+      unsubscribe = store.doc("acks/" + sent.id).onSnapshot(snap => {
         if (over || !snap.exists) return;
         const ack = snap.data();
         if (ack.state === "working") {
           picked = true;
+          clearTimeout(timer);
           handlers.working();
           return;
         }
@@ -651,22 +683,19 @@ const Acks = (function () {
     el.append(" ", link);
   }
 
-  const SILENT = "No Claude session answered within 2 minutes, so nothing happened. Run Update review in the inbox, then press again.";
-  const UNCONFIRMED = "Sent to Claude, but this view can't confirm it. Check the comment thread for Claude's reply.";
-  return { remember, follow, pending, show, SILENT, UNCONFIRMED };
+  const QUEUED = "Queued. Press Process page requests for this PR in the inbox to run it.";
+  const UNANSWERED = "No Claude session answered within 2 minutes. It's still queued: press Process page requests for this PR in the inbox.";
+  const queuedText = woke => (woke ? UNANSWERED : QUEUED);
+  return { send, follow, pending, available, show, queuedText };
 })();
 (function () {
   const PR = REVIEW;
   const boxes = Array.from(document.querySelectorAll(".post"));
   const sentKey = box => "confirmed-post:" + PR.number + ":" + box.querySelector("textarea").id;
+  const ackKey = box => "post:" + box.querySelector("textarea").id;
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) { console.error(e); } },
-  };
-  const REASONS = {
-    writers_only: "Only editors of this page can post from it. Use Copy instead.",
-    no_session: "No Claude session is listening right now. Use Copy, or open the review session in Claude Code.",
-    off: "Posting from this page isn't available here. Use Copy instead.",
   };
   let comments = null;
 
@@ -680,6 +709,7 @@ const Acks = (function () {
     const text = box.querySelector("textarea").value.trim();
     return [
       "Post this to GitHub PR " + PR.repo + "#" + PR.number + " as an inline review comment.",
+      "box: " + box.querySelector("textarea").id,
       "path: " + box.dataset.path,
       box.dataset.startLine ? "start_line: " + box.dataset.startLine : "",
       "line: " + box.dataset.line,
@@ -690,58 +720,6 @@ const Acks = (function () {
       text,
     ].filter(line => line !== "").join("\n");
   }
-
-  async function refreshAvailability() {
-    if (!comments) return;
-    let state = "off";
-    try { state = await comments.canSendToClaude(); } catch (e) { console.error(e); }
-    boxes.forEach(box => {
-      if (store.get(sentKey(box)) || Acks.pending(ackKey(box))) return;
-      const btn = box.querySelector('[data-act="post"]');
-      btn.disabled = state !== "available";
-      if (state !== "available") setStatus(box, REASONS[state] || REASONS.off);
-      else setStatus(box, "");
-    });
-  }
-
-  async function post(box, btn) {
-    const text = box.querySelector("textarea").value.trim();
-    if (!text) { setStatus(box, "Write the comment first.", "err"); return; }
-    if (!comments) { setStatus(box, REASONS.off, "err"); return; }
-    btn.disabled = true;
-    setStatus(box, "Sending to Claude…");
-    try {
-      const anchor = await comments.anchorFor(box);
-      const sent = await comments.sendToClaude({ anchor, text: message(box) });
-      Acks.remember(ackKey(box), sent.threadId);
-      followPost(box, btn);
-    } catch (error) {
-      console.error(error);
-      const code = error && error.code;
-      if (code === "consent_required") setStatus(box, "Not posted: allow comments from this page, then press Post again.", "err");
-      else if (code === "forbidden") setStatus(box, "Posting from this page is off for you. Use Copy instead.", "err");
-      else if (code === "claude_unavailable") setStatus(box, REASONS.no_session + " Nothing was posted.", "err");
-      else if (code === "rate_limited") setStatus(box, "Too many sends in a row. Wait a minute, then press Post again.", "err");
-      else setStatus(box, "Not sent (" + (code || "error") + "). Check the comment panel before trying again, it may have gone through.", "err");
-      btn.disabled = code === "forbidden";
-      if (code !== "forbidden") btn.disabled = false;
-    }
-  }
-
-  async function copy(box, btn) {
-    const area = box.querySelector("textarea");
-    try {
-      await navigator.clipboard.writeText(area.value);
-      setStatus(box, "Copied. Paste it on the PR at " + box.dataset.path + ":" + box.dataset.line + ".", "ok");
-    } catch (error) {
-      console.error(error);
-      area.focus();
-      area.select();
-      setStatus(box, "Selected. Press Cmd+C to copy.");
-    }
-  }
-
-  const ackKey = box => "post:" + box.querySelector("textarea").id;
 
   function followPost(box, btn) {
     const status = box.querySelector(".post-status");
@@ -758,12 +736,36 @@ const Acks = (function () {
         btn.disabled = false;
         Acks.show(status, "Not posted: " + (ack.error || "Claude couldn't post it") + ".", "err");
       },
-      silent() {
-        btn.disabled = false;
-        Acks.show(status, Acks.SILENT, "err");
-      },
-      unconfirmed() { Acks.show(status, Acks.UNCONFIRMED); },
+      queued(woke) { Acks.show(status, Acks.queuedText(woke), woke ? "err" : ""); },
     });
+  }
+
+  async function post(box, btn) {
+    const text = box.querySelector("textarea").value.trim();
+    if (!text) { setStatus(box, "Write the comment first.", "err"); return; }
+    btn.disabled = true;
+    setStatus(box, "Queuing…");
+    try {
+      await Acks.send(ackKey(box), message(box), comments, box);
+      followPost(box, btn);
+    } catch (error) {
+      console.error(error);
+      btn.disabled = false;
+      setStatus(box, "Not queued (" + ((error && error.code) || "error") + "). Use Copy instead.", "err");
+    }
+  }
+
+  async function copy(box) {
+    const area = box.querySelector("textarea");
+    try {
+      await navigator.clipboard.writeText(area.value);
+      setStatus(box, "Copied. Paste it on the PR at " + box.dataset.path + ":" + box.dataset.line + ".", "ok");
+    } catch (error) {
+      console.error(error);
+      area.focus();
+      area.select();
+      setStatus(box, "Selected. Press Cmd+C to copy.");
+    }
   }
 
   boxes.forEach(box => {
@@ -777,18 +779,19 @@ const Acks = (function () {
       followPost(box, postBtn);
     }
     postBtn.addEventListener("click", () => post(box, postBtn));
-    box.querySelector('[data-act="copy"]').addEventListener("click", e => copy(box, e.currentTarget));
+    box.querySelector('[data-act="copy"]').addEventListener("click", () => copy(box));
   });
 
+  Acks.available().then(ok => {
+    if (ok) return;
+    boxes.forEach(box => {
+      if (store.get(sentKey(box)) || Acks.pending(ackKey(box))) return;
+      box.querySelector('[data-act="post"]').disabled = true;
+      setStatus(box, "Posting from this page isn't available here. Use Copy instead.");
+    });
+  });
   if (window.claude && window.claude.use) {
-    window.claude.use("comments").then(ns => {
-      comments = ns;
-      if (!ns) { boxes.forEach(box => { if (!store.get(sentKey(box)) && !Acks.pending(ackKey(box))) { box.querySelector('[data-act="post"]').disabled = true; setStatus(box, REASONS.off); } }); return; }
-      refreshAvailability();
-      document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshAvailability(); });
-    }).catch(error => console.error(error));
-  } else {
-    boxes.forEach(box => { box.querySelector('[data-act="post"]').disabled = true; setStatus(box, REASONS.off); });
+    window.claude.use("comments").then(ns => { comments = ns; }).catch(error => console.error(error));
   }
 })();
 
@@ -816,73 +819,55 @@ const Acks = (function () {
 
   let comments = null;
   const sendButtons = Array.from(document.querySelectorAll('[data-ask="send"]'));
-
-  async function refreshAsk() {
-    let state = "off";
-    try { state = comments ? await comments.canSendToClaude() : "off"; } catch (e) { console.error(e); }
-    sendButtons.forEach(b => {
-      if (b.dataset.asked) return;
-      b.disabled = state !== "available";
-      b.title = state === "available" ? "" : "No Claude session is watching this page. Use Copy prompt instead.";
-    });
-  }
+  const askKey = card => "ask:" + card.dataset.card;
 
   function followAsk(card, btn, status) {
     btn.dataset.asked = "1";
     btn.disabled = true;
     Acks.show(status, "Sent. Waiting for Claude to pick it up…");
-    Acks.follow("ask:" + card.dataset.card, {
-      working() { Acks.show(status, "Claude is checking this finding. The answer arrives in the comment thread, and the card updates."); },
+    Acks.follow(askKey(card), {
+      working() { Acks.show(status, "Claude is checking this finding. The card updates when it's done."); },
       done() {
         btn.textContent = "Asked";
-        Acks.show(status, "Answered in the comment thread here.", "ok");
+        Acks.show(status, "Answered: the card's Technical detail is updated.", "ok");
       },
       failed(ack) {
         delete btn.dataset.asked;
+        btn.disabled = false;
         Acks.show(status, "Claude couldn't finish: " + (ack.error || "no reason given") + ".", "err");
-        refreshAsk();
       },
-      silent() {
-        delete btn.dataset.asked;
-        Acks.show(status, Acks.SILENT + " Or use Copy prompt.", "err");
-        refreshAsk();
-      },
-      unconfirmed() { Acks.show(status, Acks.UNCONFIRMED); },
+      queued(woke) { Acks.show(status, Acks.queuedText(woke) + " Or use Copy prompt.", woke ? "err" : ""); },
     });
   }
 
   sendButtons.forEach(btn => {
     const card = btn.closest("article.finding");
     const status = btn.parentElement.querySelector(".post-status");
-    if (Acks.pending("ask:" + card.dataset.card)) followAsk(card, btn, status);
+    if (Acks.pending(askKey(card))) followAsk(card, btn, status);
     btn.addEventListener("click", async () => {
-      if (!comments) return;
       btn.disabled = true;
-      status.textContent = "Sending to Claude…";
-      status.className = "post-status";
+      Acks.show(status, "Queuing…");
       try {
-        const anchor = await comments.anchorFor(card.querySelector("header"));
-        const prompt = promptFor(card) + "\nReply in this comment thread with the explanation (keep it under 4,000 characters).";
-        const sent = await comments.sendToClaude({ anchor, text: prompt.slice(0, 3900) });
-        Acks.remember("ask:" + card.dataset.card, sent.threadId);
+        await Acks.send(askKey(card), promptFor(card), comments, card.querySelector("header"));
         followAsk(card, btn, status);
       } catch (error) {
         console.error(error);
-        const code = error && error.code;
-        status.textContent = code === "claude_unavailable"
-          ? "No Claude session is listening. Use Copy prompt and paste it in Claude Code."
-          : code === "consent_required" ? "Allow comments from this page, then press Ask Claude again."
-          : "Not sent (" + (code || "error") + "). Use Copy prompt instead.";
-        status.className = "post-status err";
-        refreshAsk();
+        btn.disabled = false;
+        Acks.show(status, "Not queued (" + ((error && error.code) || "error") + "). Use Copy prompt instead.", "err");
       }
     });
   });
 
-  sendButtons.forEach(b => { b.disabled = true; });
+  Acks.available().then(ok => {
+    if (ok) return;
+    sendButtons.forEach(b => {
+      if (b.dataset.asked) return;
+      b.disabled = true;
+      b.title = "Not available in this view. Use Copy prompt instead.";
+    });
+  });
   if (window.claude && window.claude.use) {
-    window.claude.use("comments").then(ns => { comments = ns; refreshAsk(); }).catch(error => console.error(error));
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshAsk(); });
+    window.claude.use("comments").then(ns => { comments = ns; }).catch(error => console.error(error));
   }
 
   document.querySelectorAll('[data-ask="copy"]').forEach(btn => {
@@ -928,6 +913,7 @@ const Acks = (function () {
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) { console.error(e); } },
   };
   let comments = null;
+  let waiting = false;
 
   function setStatus(text, kind) {
     statusEl.textContent = text;
@@ -946,42 +932,22 @@ const Acks = (function () {
     ].join("\n");
   }
 
-  async function send(event) {
-    const body = box.querySelector("textarea").value.trim();
-    if (event !== "APPROVE" && !body) { setStatus("GitHub needs a summary for this review. Write one first.", "err"); return; }
-    if (!comments) { setStatus("Submitting from this page isn't available here.", "err"); return; }
-    setDisabled(true);
-    setStatus("Sending to Claude…");
-    try {
-      const anchor = await comments.anchorFor(box);
-      const sent = await comments.sendToClaude({ anchor, text: message(event, body) });
-      Acks.remember("review:" + event, sent.threadId);
-      followReview(event);
-    } catch (error) {
-      console.error(error);
-      const code = error && error.code;
-      if (code === "consent_required") setStatus("Not sent: allow comments from this page, then press again.", "err");
-      else if (code === "forbidden") setStatus("Submitting from this page is off for you. Use GitHub directly.", "err");
-      else if (code === "claude_unavailable") setStatus("No Claude session is listening right now. Nothing was sent.", "err");
-      else if (code === "rate_limited") setStatus("Too many sends in a row. Wait a minute, then try again.", "err");
-      else setStatus("Not sent (" + (code || "error") + "). Check the comment panel before trying again, it may have gone through.", "err");
-      setDisabled(code === "forbidden");
-    }
+  function showSubmitted() {
+    const previous = store.get(sentKey);
+    if (!previous) return false;
+    Acks.show(statusEl, "Submitted on GitHub from this browser for this commit: " + (LABELS[previous] || previous) + ".", "ok", store.get(sentKey + ":url"));
+    return true;
   }
 
-  buttons.forEach(btn => btn.addEventListener("click", () => {
-    const event = btn.dataset.event;
-    if (event === "APPROVE" && box.dataset.blocking === "true") {
-      confirmEl.hidden = false;
-      confirmEl.querySelector('[data-confirm="yes"]').focus();
-      return;
-    }
-    send(event);
-  }));
-  confirmEl.querySelector('[data-confirm="yes"]').addEventListener("click", () => { confirmEl.hidden = true; send("APPROVE"); });
-  confirmEl.querySelector('[data-confirm="no"]').addEventListener("click", () => { confirmEl.hidden = true; setStatus(""); });
+  async function refresh() {
+    if (waiting) return;
+    const ok = await Acks.available();
+    if (waiting) return;
+    setDisabled(!ok);
+    if (!ok) setStatus("Submitting from this page isn't available here. Review on GitHub.");
+    else if (!showSubmitted()) setStatus("");
+  }
 
-  let waiting = false;
   function followReview(event) {
     waiting = true;
     setDisabled(true);
@@ -998,47 +964,43 @@ const Acks = (function () {
         settle();
         setStatus("Not submitted: " + (ack.error || "Claude couldn't submit it") + ".", "err");
       },
-      silent() {
-        settle();
-        setStatus(Acks.SILENT, "err");
-      },
-      unconfirmed() {
-        waiting = false;
-        setStatus(Acks.UNCONFIRMED);
-      },
+      queued(woke) { setStatus(LABELS[event] + ": " + Acks.queuedText(woke), woke ? "err" : ""); },
     });
   }
 
-  function showSubmitted() {
-    const previous = store.get(sentKey);
-    if (!previous) return false;
-    Acks.show(statusEl, "Submitted on GitHub from this browser for this commit: " + (LABELS[previous] || previous) + ".", "ok", store.get(sentKey + ":url"));
-    return true;
+  async function send(event) {
+    const body = box.querySelector("textarea").value.trim();
+    if (event !== "APPROVE" && !body) { setStatus("GitHub needs a summary for this review. Write one first.", "err"); return; }
+    setDisabled(true);
+    setStatus("Queuing…");
+    try {
+      await Acks.send("review:" + event, message(event, body), comments, box);
+      followReview(event);
+    } catch (error) {
+      console.error(error);
+      setDisabled(false);
+      setStatus("Not queued (" + ((error && error.code) || "error") + "). Review on GitHub instead.", "err");
+    }
   }
 
-  async function refresh() {
-    if (waiting) return;
-    let state = "off";
-    try { state = comments ? await comments.canSendToClaude() : "off"; } catch (e) { console.error(e); }
-    if (waiting) return;
-    setDisabled(state !== "available");
-    if (state === "no_session") setStatus("No Claude session is listening right now. Open the review session in Claude Code, or review on GitHub.");
-    else if (state !== "available") setStatus("Submitting from this page isn't available here. Review on GitHub.");
-    else if (!showSubmitted()) setStatus("");
-  }
-
-  showSubmitted();
-  Object.keys(LABELS).forEach(event => { if (Acks.pending("review:" + event)) followReview(event); });
+  buttons.forEach(btn => btn.addEventListener("click", () => {
+    const event = btn.dataset.event;
+    if (event === "APPROVE" && box.dataset.blocking === "true") {
+      confirmEl.hidden = false;
+      confirmEl.querySelector('[data-confirm="yes"]').focus();
+      return;
+    }
+    send(event);
+  }));
+  confirmEl.querySelector('[data-confirm="yes"]').addEventListener("click", () => { confirmEl.hidden = true; send("APPROVE"); });
+  confirmEl.querySelector('[data-confirm="no"]').addEventListener("click", () => { confirmEl.hidden = true; setStatus(""); });
 
   setDisabled(true);
+  showSubmitted();
+  Object.keys(LABELS).forEach(event => { if (Acks.pending("review:" + event)) followReview(event); });
+  refresh();
   if (window.claude && window.claude.use) {
-    window.claude.use("comments").then(ns => {
-      comments = ns;
-      refresh();
-      document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
-    }).catch(error => console.error(error));
-  } else {
-    setStatus("Submitting from this page isn't available here. Review on GitHub.");
+    window.claude.use("comments").then(ns => { comments = ns; }).catch(error => console.error(error));
   }
 })();
 (function () {

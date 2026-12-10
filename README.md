@@ -69,12 +69,11 @@ to change the tool itself.
   the skill in a background session under the right account.
 - Skill: in Claude Code, `/custom-code-review <PR URL>` (`update` to catch up with new commits,
   `rebuild` to start over). It refuses to run a PR from the wrong account's session.
-- Page buttons (Post to PR, Approve / Request changes / Comment, Go deeper, Sync) are
-  answered by the session that last published the page. Every run republishes the page,
-  including an update with no new commits, so the newest session answers. If that session
-  has ended or stopped answering, the page says so after 2 minutes with no acknowledgement
-  (the session writes `acks/<thread id>` in the page db): run Update review from the inbox,
-  then press again.
+- Page buttons (Post to PR, Approve / Request changes / Comment, Go deeper) save each press
+  in the page's db and wake a Claude session watching the page if one is (only the old
+  artifact tools could wake a local session). Otherwise the page says "Queued": press
+  Process page requests for that PR in the inbox, and a background session handles every
+  queued press and confirms it on the page. Sync still needs a watching session.
 
 ## Layout
 
