@@ -170,7 +170,8 @@ TOOLS = r"""
       margin: 0 0 10px; font: 13px -apple-system, "Segoe UI", sans-serif; color: #dfe5e2; }
     #inbox-tools.loose { position: absolute; top: 14px; right: 24px; margin: 0; }
     #inbox-tools select, #inbox-tools button { font: inherit; font-size: 12.5px; border-radius: 6px; border: 1px solid #3d4642;
-      background: #1d2220; color: #dfe5e2; padding: 3px 8px; }
+      background-color: #1d2220; color: #dfe5e2; padding: 3px 8px; }
+    #inbox-tools select { cursor: pointer; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2393a0b0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 7px center; padding-right: 24px; }
     #inbox-tools button { cursor: pointer; }
     #inbox-tools button:hover { border-color: #62c29f; }
     #inbox-tools button:disabled { opacity: .5; cursor: default; }
@@ -254,6 +255,192 @@ TOOLS = r"""
 """
 
 
+CHAT_WIDGET = r"""
+<div id="pr-chat">
+  <style>
+    #pr-chat { --c-bg: #161a19; --c-panel: #1b201e; --c-line: #2f3633; --c-text: #e2e7e4; --c-muted: #8d9893;
+      --c-accent: #62c29f; --c-me: #24423a; --c-bad: #f0706a; font: 14px/1.5 -apple-system, "Segoe UI", sans-serif; }
+    #pr-chat .fab { position: fixed; right: 22px; bottom: 22px; z-index: 60; width: 54px; height: 54px; border-radius: 50%;
+      border: none; background: var(--c-accent); color: #0d1714; cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,.4);
+      display: grid; place-items: center; }
+    #pr-chat .fab:hover { filter: brightness(1.08); }
+    #pr-chat .fab .dot { position: absolute; top: 4px; right: 4px; width: 12px; height: 12px; border-radius: 50%;
+      background: #e0a84a; border: 2px solid var(--c-bg); display: none; }
+    #pr-chat.busy .fab .dot { display: block; }
+    #pr-chat .panel { position: fixed; right: 22px; bottom: 88px; z-index: 60; width: min(420px, calc(100vw - 32px));
+      height: min(600px, calc(100vh - 120px)); display: none; flex-direction: column; background: var(--c-panel);
+      color: var(--c-text); border: 1px solid var(--c-line); border-radius: 14px; box-shadow: 0 16px 48px rgba(0,0,0,.5); overflow: hidden; }
+    #pr-chat.open .panel { display: flex; }
+    #pr-chat .head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--c-line); }
+    #pr-chat .head strong { flex: 1; font-size: 14px; }
+    #pr-chat select { font: inherit; font-size: 12px; max-width: 180px; background-color: var(--c-bg); color: var(--c-text);
+      border: 1px solid var(--c-line); border-radius: 6px; padding: 2px 6px; cursor: pointer; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2393a0b0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 7px center; padding-right: 22px; }
+    #pr-chat .icon { background: none; border: none; color: var(--c-muted); cursor: pointer; font-size: 12.5px; padding: 2px 4px; }
+    #pr-chat .icon:hover { color: var(--c-text); }
+    #pr-chat .log { flex: 1; overflow-y: auto; padding: 14px 12px; display: flex; flex-direction: column; gap: 12px; }
+    #pr-chat .hello { color: var(--c-muted); font-size: 13px; margin: auto 8px; text-align: center; }
+    #pr-chat .msg { max-width: 92%; overflow-wrap: anywhere; }
+    #pr-chat .msg.me { align-self: flex-end; background: var(--c-me); padding: 8px 12px; border-radius: 12px 12px 2px 12px; white-space: pre-wrap; }
+    #pr-chat .msg.bot { align-self: flex-start; }
+    #pr-chat .msg.bot .who { color: var(--c-muted); font-size: 11.5px; margin-bottom: 2px; }
+    #pr-chat .msg.bot .body > :first-child { margin-top: 0; } #pr-chat .msg.bot .body > :last-child { margin-bottom: 0; }
+    #pr-chat .msg.bot .body p, #pr-chat .msg.bot .body ul, #pr-chat .msg.bot .body ol { margin: 0 0 8px; }
+    #pr-chat .msg.bot .body ul, #pr-chat .msg.bot .body ol { padding-left: 20px; }
+    #pr-chat .msg.bot code { font-size: 12.5px; background: var(--c-bg); border-radius: 4px; padding: 0 4px; }
+    #pr-chat .msg.bot pre { background: var(--c-bg); border: 1px solid var(--c-line); border-radius: 8px; padding: 8px 10px; overflow-x: auto; }
+    #pr-chat .msg.bot pre code { padding: 0; background: none; }
+    #pr-chat .msg.bot a { color: var(--c-accent); }
+    #pr-chat .msg.bot h1, #pr-chat .msg.bot h2, #pr-chat .msg.bot h3, #pr-chat .msg.bot h4 { font-size: 13.5px; margin: 10px 0 4px; }
+    #pr-chat .msg.failed .body { color: var(--c-bad); }
+    #pr-chat .thinking { color: #e0a84a; font-size: 13px; }
+    #pr-chat .foot { border-top: 1px solid var(--c-line); padding: 10px; display: flex; gap: 8px; align-items: flex-end; }
+    #pr-chat textarea { flex: 1; resize: none; font: inherit; font-size: 13.5px; line-height: 1.45; max-height: 140px; min-height: 38px;
+      background: var(--c-bg); color: var(--c-text); border: 1px solid var(--c-line); border-radius: 10px; padding: 8px 10px; }
+    #pr-chat textarea:focus { outline: 2px solid var(--c-accent); outline-offset: -1px; }
+    #pr-chat .send { border: none; border-radius: 10px; background: var(--c-accent); color: #0d1714; font-weight: 600;
+      padding: 0 14px; height: 38px; cursor: pointer; }
+    #pr-chat .send:disabled { opacity: .45; cursor: default; }
+    #pr-chat .error { color: var(--c-bad); font-size: 12.5px; padding: 0 12px 8px; }
+  </style>
+  <button class="fab" type="button" title="Ask about this PR" aria-label="Ask about this PR">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
+    <span class="dot"></span>
+  </button>
+  <div class="panel" role="dialog" aria-label="Ask about this PR">
+    <div class="head"><strong>Ask about this PR</strong><select title="Who answers"></select>
+      <button class="icon" type="button" data-clear title="Start a new conversation">Clear</button>
+      <button class="icon" type="button" data-close title="Close" aria-label="Close">✕</button></div>
+    <div class="log"></div>
+    <div class="error" hidden></div>
+    <div class="foot"><textarea rows="1" placeholder="Ask anything about this PR… (Enter to send)"></textarea>
+      <button class="send" type="button">Send</button></div>
+  </div>
+</div>
+<script>
+(function () {
+  if (!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
+  const NAME = __NAME__;
+  const KEY = __KEY__;
+  const root = document.getElementById("pr-chat");
+  const log = root.querySelector(".log");
+  const input = root.querySelector("textarea");
+  const send = root.querySelector(".send");
+  const select = root.querySelector("select");
+  const errorBox = root.querySelector(".error");
+  const OPEN_KEY = "pr-chat-open:" + NAME;
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  let messages = [];
+  let ticker = null;
+
+  function markdown(text) {
+    if (!window.marked) return `<p style="white-space: pre-wrap">${esc(text)}</p>`;
+    if (!window.marked.escapesHtml) {
+      window.marked.use({ renderer: { html: token => esc(typeof token === "string" ? token : token.text) } });
+      window.marked.escapesHtml = true;
+    }
+    const holder = new DOMParser().parseFromString(`<div>${window.marked.parse(text)}</div>`, "text/html").body.firstChild;
+    holder.querySelectorAll("a").forEach(a => {
+      if (!/^https?:/i.test(a.getAttribute("href") || "")) a.replaceWith(...a.childNodes);
+      else { a.target = "_blank"; a.rel = "noopener"; }
+    });
+    holder.querySelectorAll("img, iframe, object, embed, form, input, button, style, link, meta").forEach(el => el.remove());
+    holder.querySelectorAll("*").forEach(el => [...el.attributes].forEach(attr => {
+      if (/^on/i.test(attr.name) || attr.name === "style") el.removeAttribute(attr.name);
+    }));
+    return holder.innerHTML;
+  }
+
+  function elapsed(at) {
+    const seconds = Math.max(0, Math.round((Date.now() - new Date(at)) / 1000));
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  }
+
+  function render() {
+    const pending = messages.find(m => m.state === "pending");
+    root.classList.toggle("busy", !!pending);
+    send.disabled = !!pending;
+    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    log.innerHTML = messages.length ? messages.map(m => {
+      if (m.role === "user") return `<div class="msg me">${esc(m.text)}</div>`;
+      const who = esc(m.label || "") + (m.seconds ? ` · ${m.seconds}s` : "");
+      const body = m.state === "pending" ? `<span class="thinking">Thinking… <span class="clock" data-at="${esc(m.at)}">${elapsed(m.at)}</span></span>`
+        : m.state === "failed" ? esc(m.text) : markdown(m.text);
+      return `<div class="msg bot ${m.state === "failed" ? "failed" : ""}"><div class="who">${who}</div><div class="body">${body}</div></div>`;
+    }).join("") : '<div class="hello">Ask anything about this PR: why a change was made, what a finding means, what could break. The answer reads the code at the reviewed commit.</div>';
+    if (atBottom || pending) log.scrollTop = log.scrollHeight;
+    clearInterval(ticker);
+    if (pending) ticker = setInterval(() => log.querySelectorAll(".clock").forEach(c => { c.textContent = elapsed(c.dataset.at); }), 1000);
+  }
+
+  function showError(text) {
+    errorBox.textContent = text || "";
+    errorBox.hidden = !text;
+  }
+
+  async function post(action, body) {
+    const res = await fetch(`/api/page/${encodeURIComponent(NAME)}/${action}`, { method: "POST",
+      headers: { "Content-Type": "application/json", "X-PR-Review": "1" }, body: JSON.stringify(body) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    return data;
+  }
+
+  async function ask() {
+    const question = input.value.trim();
+    if (!question || send.disabled) return;
+    showError("");
+    send.disabled = true;
+    try {
+      await post("ask", { question, reviewer: select.value });
+      input.value = "";
+      input.style.height = "";
+    } catch (error) {
+      console.error(error);
+      showError(error.message);
+      send.disabled = false;
+    }
+  }
+
+  function setOpen(open) {
+    root.classList.toggle("open", open);
+    sessionStorage.setItem(OPEN_KEY, open ? "1" : "");
+    if (open) { input.focus(); log.scrollTop = log.scrollHeight; }
+  }
+
+  root.querySelector(".fab").addEventListener("click", () => setOpen(!root.classList.contains("open")));
+  root.querySelector("[data-close]").addEventListener("click", () => setOpen(false));
+  root.querySelector("[data-clear]").addEventListener("click", async () => {
+    if (!messages.length || !window.confirm("Clear this conversation?")) return;
+    try { await post("chat-clear", {}); showError(""); } catch (error) { console.error(error); showError(error.message); }
+  });
+  send.addEventListener("click", ask);
+  input.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); ask(); }
+    if (event.key === "Escape") setOpen(false);
+  });
+  input.addEventListener("input", () => { input.style.height = ""; input.style.height = Math.min(input.scrollHeight, 140) + "px"; });
+
+  fetch("/api/reviewers?key=" + encodeURIComponent(KEY)).then(r => r.json()).then(info => {
+    select.innerHTML = info.enabled.map(r => `<option value="${esc(r.id)}" ${r.id === info.default ? "selected" : ""}>${esc(r.label)}</option>`).join("");
+  }).catch(error => console.error(error));
+
+  if (!window.marked) {
+    const script = document.createElement("script");
+    script.src = "https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js";
+    script.onload = render;
+    document.head.append(script);
+  }
+  window.claude.use("db").then(db => db.collection("chat").onSnapshot(snapshot => {
+    messages = snapshot.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.id < b.id ? -1 : 1);
+    render();
+  })).catch(error => console.error(error));
+  render();
+  if (sessionStorage.getItem(OPEN_KEY)) setOpen(true);
+})();
+</script>
+"""
+
+
 def render(name):
     html = source(name).read_text()
     shim = SHIM.replace("__NAME__", json.dumps(name))
@@ -262,7 +449,8 @@ def render(name):
     except UnknownPageError:
         page = None
     if page:
-        tools = TOOLS.replace("__KEY__", json.dumps(f"{page[0]}#{page[1]}").replace("<", "\\u003c"))
+        key = json.dumps(f"{page[0]}#{page[1]}").replace("<", "\\u003c")
+        tools = TOOLS.replace("__KEY__", key) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name))
         end = html.lower().rfind("</body>")
         html = html[:end] + tools + html[end:] if end >= 0 else html + tools
     if html.lstrip()[:9].lower() == "<!doctype":

@@ -13,6 +13,7 @@ import os
 import re
 import secrets
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -215,3 +216,38 @@ def log_path(name):
         return None
     path = RUNS_DIR / name
     return path if path.is_file() else None
+
+
+ASK_TIMEOUT = 15 * 60
+CLAUDE_READ_TOOLS = ["Read", "Grep", "Glob", "Bash(git show:*)", "Bash(git diff:*)", "Bash(git log:*)",
+                     "Bash(git grep:*)", "Bash(gh pr view:*)", "Bash(gh pr diff:*)", "Bash(gh api:*)"]
+
+
+def ask(reviewer_id, prompt, cwd, env, extra_dirs=()):
+    """Answers one question read-only and returns the answer text. Raises ReviewerError."""
+    engine, model = split(reviewer_id)
+    env = {**env, "PR_REVIEW_ENGINE": engine}
+    with tempfile.TemporaryDirectory() as tmp:
+        if engine == "claude":
+            args = ["claude", "-p", "--model", model, "--allowedTools", *CLAUDE_READ_TOOLS,
+                    "--disallowedTools", "Edit", "Write", "NotebookEdit", "--", prompt]
+        elif engine == "cursor":
+            args = ["cursor-agent", "-p", "--mode", "ask", "--trust", "--output-format", "text", "--model", model,
+                    "--workspace", cwd, *[a for d in extra_dirs for a in ("--add-dir", str(d))], prompt]
+        else:
+            answer_file = Path(tmp) / "answer.md"
+            args = ["codex", "exec", "-m", model, "-s", "read-only", "--skip-git-repo-check", "-C", cwd,
+                    "-o", str(answer_file), prompt]
+        try:
+            result = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, timeout=ASK_TIMEOUT,
+                                    stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired as error:
+            raise ReviewerError(f"{ENGINES[engine]} didn't answer within {ASK_TIMEOUT // 60} minutes") from error
+        except OSError as error:
+            raise ReviewerError(f"{ENGINES[engine]} did not start: {error}") from error
+        if result.returncode != 0:
+            raise ReviewerError(f"{ENGINES[engine]} failed: {(result.stderr or result.stdout).strip()[-400:]}")
+        answer = answer_file.read_text() if engine == "codex" and answer_file.exists() else result.stdout
+    if not answer.strip():
+        raise ReviewerError(f"{ENGINES[engine]} gave an empty answer")
+    return answer.strip()

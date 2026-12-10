@@ -47,6 +47,14 @@ Claude runs are `claude --bg` sessions (`claude attach <id>`); Cursor and Codex 
 child processes of the inbox with a log link on the row. Cursor and Codex send the code they
 read to their own providers: check that's allowed for each repo.
 
+## Ask about a PR
+
+Each review page has a chat button at the bottom right. Pick who answers (any reviewer switched
+on in Settings), ask anything about the PR, and the answer reads the code at the reviewed commit,
+read-only: Claude Code with read tools only, Cursor in ask mode, Codex in its read-only sandbox.
+The conversation is kept with the page (in its `.db.json`), so it's there next time; Clear
+starts over.
+
 ## Video
 
 Every build and update renders `reviews/<repo-name>-<n>.mp4` with `review_video.py`: the

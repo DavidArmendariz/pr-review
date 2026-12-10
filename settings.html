@@ -24,6 +24,7 @@
   .hint { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
   select, input[type=search] { font: inherit; border: 1px solid var(--border); background: var(--bg); color: var(--text);
     border-radius: 7px; padding: 6px 10px; width: 100%; }
+  select { appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2393a0b0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 9px center; padding-right: 28px; width: auto; min-width: 320px; max-width: 100%; cursor: pointer; }
   select:focus, input[type=search]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   .list { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
   .item { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--border); }
@@ -40,6 +41,14 @@
   .results .item:hover, .results .item.active { background: var(--hover); }
   .results .plus { color: var(--accent); font-size: 13px; }
   .empty { padding: 10px 12px; color: var(--muted); font-size: 13px; }
+  details.browse { margin-top: 14px; }
+  details.browse > summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+  details.tool-group { margin-top: 8px; }
+  details.tool-group > summary { cursor: pointer; font-weight: 600; font-size: 13.5px; padding: 4px 0; }
+  details.tool-group > summary .count { color: var(--muted); font-weight: 400; }
+  details.tool-group .list { margin-top: 4px; max-height: 360px; overflow: auto; }
+  .item .added { color: var(--muted); font-size: 13px; }
+  button.add-link { font: inherit; font-size: 13px; background: none; border: none; color: var(--accent); padding: 0; cursor: pointer; }
   #status { font-size: 12.5px; color: var(--muted); }
   #status.ok { color: var(--good); } #status.err { color: var(--bad); }
   details.skill > summary { cursor: pointer; font-weight: 600; font-size: 15px; }
@@ -68,6 +77,10 @@
       <input type="search" id="find" placeholder="Add a model: search Cursor, Claude Code and Codex" autocomplete="off">
       <div class="list results" id="results" hidden></div>
     </div>
+    <details class="browse">
+      <summary>Browse all models by tool</summary>
+      <div id="browse"></div>
+    </details>
   </div>
 
   <div class="section">
@@ -96,6 +109,22 @@ function render() {
     .map(m => `<div class="item">${toolTag(m)}<span class="name">${esc(modelName(m) || m.model)}<span class="id">${esc(m.model)}</span></span>
       ${m.id === current ? '<span class="badge">Default</span>' : `<button class="link" data-remove="${esc(m.id)}">Remove</button>`}</div>`).join("");
   renderResults();
+  renderBrowse();
+}
+
+function renderBrowse() {
+  const box = document.getElementById("browse");
+  const open = new Set([...box.querySelectorAll("details[open]")].map(d => d.dataset.engine));
+  const engines = [...new Set(catalog.map(m => m.engine))];
+  box.innerHTML = engines.map(engine => {
+    const models = catalog.filter(m => m.engine === engine);
+    const on = models.filter(m => enabled.includes(m.id)).length;
+    return `<details class="tool-group" data-engine="${esc(engine)}" ${open.has(engine) ? "open" : ""}>
+      <summary>${esc(models[0].engine_label)} <span class="count">${models.length} models, ${on} in your dropdowns</span></summary>
+      <div class="list">${models.map(m => `<div class="item"><span class="name">${esc(modelName(m))}<span class="id">${esc(m.model)}</span></span>
+        ${enabled.includes(m.id) ? '<span class="added">Added</span>' : `<button class="add-link" data-add-id="${esc(m.id)}">Add</button>`}</div>`).join("")}</div>
+    </details>`;
+  }).join("");
 }
 
 function renderResults() {
@@ -163,6 +192,8 @@ document.getElementById("find").addEventListener("keydown", event => {
 document.addEventListener("click", event => {
   const row = event.target.closest("[data-add]");
   if (row) return add(row.dataset.add);
+  const addId = event.target.dataset?.addId;
+  if (addId) { if (!enabled.includes(addId)) enabled.push(addId); render(); return save(); }
   const remove = event.target.dataset?.remove;
   if (remove) { enabled = enabled.filter(id => id !== remove); render(); save(); }
 });

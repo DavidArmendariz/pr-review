@@ -51,9 +51,14 @@
   .ci-failing { color: var(--bad); } .ci-running { color: var(--warn); } .ci-passing { color: var(--good); }
   .old { color: var(--warn); font-weight: 600; }
   .actions { display: flex; gap: 6px; flex-shrink: 1; max-width: 62%; }
+  .row.stacked { flex-direction: column; align-items: stretch; gap: 8px; }
+  .row.stacked .main { width: 100%; }
+  .row.stacked .title { white-space: normal; }
+  .row.stacked .actions { max-width: none; justify-content: flex-start; border-top: 1px solid var(--border); padding-top: 8px; }
+  .row.stacked .actions [data-done] { margin-left: auto; }
   .group { display: inline-flex; gap: 4px; align-items: center; }
   select { font: inherit; font-size: 12.5px; border: 1px solid var(--border); background: var(--card); color: var(--text);
-    border-radius: 6px; padding: 3px 6px; max-width: 170px; }
+    border-radius: 6px; padding: 3px 6px; max-width: 190px; cursor: pointer; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2393a0b0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 7px center; padding-right: 24px; }
   .gen a { color: var(--accent); }
   .run { margin-top: 4px; }
   .run .gen { white-space: normal; }
@@ -145,7 +150,7 @@ function row(pr) {
   if (pr.changesRequested) status.push(`<span class="ci-failing">changes requested</span>`);
   if (pr.youReviewed) status.push("you reviewed before");
   if (pr.reviewer) status.push(`reviewed by ${esc(labelOf(pr.reviewer))}`);
-  return `<div class="row ${pr.done ? "muted-row" : ""}">
+  return `<div class="row stacked ${pr.done ? "muted-row" : ""}">
     <div class="main">
       <div class="title"><a href="${esc(pr.url)}" target="_blank" rel="noopener">${esc(pr.title)}</a></div>
       <div class="meta">

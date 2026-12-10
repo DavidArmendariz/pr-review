@@ -35,6 +35,7 @@ import page_db  # noqa: E402
 import review_config  # noqa: E402
 import review_page  # noqa: E402
 import reviewers  # noqa: E402
+import chat  # noqa: E402
 
 PORT = int(os.environ.get("PR_REVIEW_PORT", "8765"))
 STATE_DIR = HERE / "state"
@@ -52,7 +53,7 @@ VIDEO_CHUNK = 1 << 20
 GH_CACHE = {}
 GH_CACHE_LOCK = threading.Lock()
 GH_CACHE_SECONDS = 30 * 60
-PAGE_API_RE = re.compile(r"^/api/page/([A-Za-z0-9_.-]+)/(db|set|delete|message)$")
+PAGE_API_RE = re.compile(r"^/api/page/([A-Za-z0-9_.-]+)/(db|set|delete|message|ask|chat-clear)$")
 PAGE_COLLECTIONS = ("requests", "threads", "ignored")
 DOC_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,120}$")
 
@@ -189,6 +190,17 @@ def commits_since(account, repo, reviewed, head):
         return None
 
 
+def claude_env(account, base):
+    env = dict(base)
+    # Setting CLAUDE_CONFIG_DIR to the default ~/.claude makes claude read ~/.claude/.claude.json,
+    # which lacks the workspace trust that ~/.claude.json holds, so leave it unset for the default.
+    if Path(account.claude_config_dir).resolve() == (Path.home() / ".claude").resolve():
+        env.pop("CLAUDE_CONFIG_DIR", None)
+    else:
+        env["CLAUDE_CONFIG_DIR"] = account.claude_config_dir
+    return env
+
+
 def start_review(key, repo, number, mode, reviewer=None):
     reviewer = reviewer or reviewers.load_settings()["default"]
     account = account_for(repo)
@@ -200,13 +212,7 @@ def start_review(key, repo, number, mode, reviewer=None):
     label = f"{MODES.get(mode, 'Review')} #{number}"
     # The inbox already asked before a rebuild, so the skill must not ask again in a background session.
     mode_args = "rebuild confirmed" if mode == "rebuild" else mode
-    env = dict(os.environ)
-    # Setting CLAUDE_CONFIG_DIR to the default ~/.claude makes claude read ~/.claude/.claude.json,
-    # which lacks the workspace trust that ~/.claude.json holds, so leave it unset for the default.
-    if Path(account.claude_config_dir).resolve() == (Path.home() / ".claude").resolve():
-        env.pop("CLAUDE_CONFIG_DIR", None)
-    else:
-        env["CLAUDE_CONFIG_DIR"] = account.claude_config_dir
+    env = claude_env(account, os.environ)
     try:
         run = reviewers.launch(reviewer, mode_args, f"https://github.com/{repo}/pull/{number}", label, path, env)
     except reviewers.ReviewerError as error:
@@ -235,6 +241,7 @@ def session_running(repo, number):
 
 
 BUTTONS = review_page.Buttons(start_requests_session, session_running)
+CHAT = chat.Chat(account_for, lambda account: claude_env(account, account.env))
 
 
 def followed_pr(account, key):
@@ -516,6 +523,15 @@ class Handler(BaseHTTPRequestHandler):
             if action == "message":
                 BUTTONS.message(name, str(body.get("text", "")))
                 return self.send(200, {"ok": True})
+            if action in ("ask", "chat-clear"):
+                try:
+                    if action == "ask":
+                        CHAT.ask(name, str(body.get("question", "")), str(body.get("reviewer", "")))
+                    else:
+                        CHAT.clear(name)
+                except chat.ChatError as error:
+                    return self.send(409, {"error": str(error)})
+                return self.send(200, review_page.snapshot(name))
             collection, doc_id = body.get("collection"), str(body.get("id", ""))
             if collection not in PAGE_COLLECTIONS or not DOC_ID_RE.match(doc_id):
                 return self.send(400, {"error": "bad collection or id"})
@@ -587,6 +603,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     print(f"PR review inbox on http://127.0.0.1:{PORT} (settings: {review_config.config_path()})")
     BUTTONS.start()
+    CHAT.recover()
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     server.daemon_threads = True
     server.serve_forever()
