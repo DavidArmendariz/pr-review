@@ -183,9 +183,14 @@ TOOLS = r"""
     #inbox-tools .state { color: #e0a84a; font-size: 12.5px; line-height: 1.45; }
     #inbox-tools .state:empty { display: none; }
     #inbox-tools a { color: var(--accent, #6cc4ad); }
-    #inbox-tools.in-side { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 8px; margin: 22px 8px 0; }
+    @media (min-width: 1180px) {
+      .layout:has(#inbox-tools.in-side) { grid-template-columns: 250px minmax(0, 920px); max-width: 1250px; }
+    }
+    #inbox-tools.in-side { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 10px; margin: 26px 8px 0; }
+    #inbox-tools.in-side select, #inbox-tools.in-side button { height: 38px; font-size: 14px; border-radius: 9px; padding: 0 14px; }
+    #inbox-tools.in-side select { padding-right: 34px; background-position: right 12px center; }
     #inbox-tools.in-side .tools-title { display: block; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em;
-      color: var(--muted, #98a39d); font-weight: 600; margin-bottom: 2px; }
+      color: var(--muted, #98a39d); font-weight: 600; margin-bottom: 0; }
     #inbox-tools.in-side select, #inbox-tools.in-side button { width: 100%; }
     #inbox-tools.in-side button { text-align: left; }
   </style>
