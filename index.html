@@ -232,9 +232,9 @@ function render() {
   document.getElementById("list").innerHTML = accountsData.map(accountBlock).join("");
 }
 
-async function load() {
+async function load(fresh = false) {
   try {
-    const res = await fetch("/api/prs");
+    const res = await fetch(fresh ? "/api/prs?fresh=1" : "/api/prs");
     const body = await res.json();
     if (!res.ok) throw new Error(body.error);
     accountsData = body.accounts || [];
@@ -317,7 +317,7 @@ document.addEventListener("toggle", event => {
   const id = event.target.dataset?.section;
   if (id) toggled.set(id, event.target.open);
 }, true);
-document.getElementById("refresh").onclick = load;
+document.getElementById("refresh").onclick = () => load(true);
 load();
 </script>
 </body>

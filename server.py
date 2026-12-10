@@ -23,6 +23,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -48,6 +49,9 @@ REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 MODES = {"update": "Update review", "rebuild": "Review", "requests": "Go deeper", "opinion": "Second opinion"}
 VIDEO_CHUNK = 1 << 20
+GH_CACHE = {}
+GH_CACHE_LOCK = threading.Lock()
+GH_CACHE_SECONDS = 30 * 60
 PAGE_API_RE = re.compile(r"^/api/page/([A-Za-z0-9_.-]+)/(db|set|delete|message)$")
 PAGE_COLLECTIONS = ("requests", "threads", "ignored")
 DOC_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,120}$")
@@ -86,9 +90,17 @@ class Account:
         return repo in self.repos or repo.split("/")[0] in self.owners
 
     def run(self, args, timeout=60):
+        """Runs a read-only gh call, reusing its answer until Refresh or GH_CACHE_SECONDS pass."""
+        key = (self.name, tuple(args))
+        with GH_CACHE_LOCK:
+            hit = GH_CACHE.get(key)
+        if hit and time.monotonic() - hit[0] < GH_CACHE_SECONDS:
+            return hit[1]
         result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, env=self.env)
         if result.returncode != 0:
             raise RuntimeError(f"{args[0]} failed for {self.name}: {result.stderr.strip() or result.stdout.strip()}")
+        with GH_CACHE_LOCK:
+            GH_CACHE[key] = (time.monotonic(), result.stdout)
         return result.stdout
 
     def gh_json(self, args):
@@ -366,7 +378,10 @@ def account_view(account, done, reviews, generating):
         return {"name": account.name, "login": account.login, "prs": [], "mine": [], "error": str(error)}
 
 
-def inbox():
+def inbox(fresh=False):
+    if fresh:
+        with GH_CACHE_LOCK:
+            GH_CACHE.clear()
     with DONE_LOCK:
         done = read_json(DONE_FILE)
     reviews = read_json(REVIEWS_INDEX)
@@ -408,7 +423,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/":
             return self.send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/api/prs":
-            return self.send(200, inbox())
+            return self.send(200, inbox(fresh=parse_qs(urlparse(self.path).query).get("fresh") == ["1"]))
         if path == "/settings":
             return self.send(200, (HERE / "settings.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/api/settings":
