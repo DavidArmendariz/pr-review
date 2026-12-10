@@ -90,12 +90,12 @@ class Account:
     def owns(self, repo):
         return repo in self.repos or repo.split("/")[0] in self.owners
 
-    def run(self, args, timeout=60):
+    def run(self, args, timeout=60, cached=True):
         """Runs a read-only gh call, reusing its answer until Refresh or GH_CACHE_SECONDS pass."""
         key = (self.name, tuple(args))
         with GH_CACHE_LOCK:
             hit = GH_CACHE.get(key)
-        if hit and time.monotonic() - hit[0] < GH_CACHE_SECONDS:
+        if cached and hit and time.monotonic() - hit[0] < GH_CACHE_SECONDS:
             return hit[1]
         result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, env=self.env)
         if result.returncode != 0:
@@ -188,6 +188,22 @@ def commits_since(account, repo, reviewed, head):
         return int(account.run(["gh", "api", f"repos/{repo}/compare/{reviewed}...{head}", "--jq", ".ahead_by"]).strip())
     except (RuntimeError, ValueError):
         return None
+
+
+def my_review(key):
+    """The user's latest approve / request-changes review on a PR, straight from GitHub, or None."""
+    repo, _, number = key.partition("#")
+    account = account_for(repo)
+    if not account or not REPO_RE.match(repo) or not number.isdigit():
+        return None
+    data = json.loads(account.run(["gh", "api", f"repos/{repo}/pulls/{number}/reviews?per_page=100"], cached=False))
+    decisive = [r for r in data if (r.get("user") or {}).get("login", "").lower() == account.login.lower()
+                and r.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")]
+    if not decisive:
+        return None
+    last = decisive[-1]
+    return {"state": last["state"], "commit": last.get("commit_id"), "at": last.get("submitted_at"),
+            "url": last.get("html_url")}
 
 
 def claude_env(account, base):
@@ -435,6 +451,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, (HERE / "settings.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/api/settings":
             return self.send(200, {"catalog": reviewers.catalog(), "settings": reviewers.load_settings()})
+        if path == "/api/my-review":
+            try:
+                return self.send(200, {"review": my_review(parse_qs(urlparse(self.path).query).get("key", [""])[0])})
+            except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
+                return self.send(502, {"error": str(error)})
         if path == "/api/reviewers":
             return self.send(200, self.reviewers_for(parse_qs(urlparse(self.path).query).get("key", [""])[0]))
         if path == "/api/skill":

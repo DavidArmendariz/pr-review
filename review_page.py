@@ -271,7 +271,53 @@ TOOLS = r"""
     button.disabled = false;
     refresh();
   });
-  if (/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) refresh();
+  if (/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) { refresh(); watchApproval(); }
+
+  function watchApproval() {
+    const reviewBox = document.querySelector(".review-box");
+    const approve = reviewBox && reviewBox.querySelector('[data-event="APPROVE"]');
+    if (!approve) return;
+    const note = document.createElement("div");
+    note.className = "approved-note";
+    note.style.cssText = "margin: 0 0 10px; font-size: 13px; color: var(--ok, #6fc285);";
+    note.hidden = true;
+    reviewBox.querySelector(".post-actions")?.before(note);
+    let approved = null;
+    const ago = at => {
+      const minutes = Math.max(0, Math.round((Date.now() - new Date(at)) / 60000));
+      return minutes < 60 ? `${minutes}m ago` : minutes < 2880 ? `${Math.round(minutes / 60)}h ago` : `${Math.round(minutes / 1440)}d ago`;
+    };
+    function apply() {
+      approve.textContent = approved ? "Approved ✓" : "Approve";
+      approve.style.opacity = approved ? ".6" : "";
+      note.hidden = !approved;
+      if (approved) {
+        note.innerHTML = `You approved this on GitHub ${ago(approved.at)}` + (approved.url ? ` · <a href="${approved.url}" target="_blank" rel="noopener">see it</a>` : "") + ".";
+      }
+    }
+    approve.addEventListener("click", event => {
+      if (approved && !window.confirm("You already approved this PR on GitHub. Approve it again?")) {
+        event.stopImmediatePropagation();
+        event.preventDefault();
+      }
+    }, true);
+    async function check() {
+      try {
+        const res = await fetch("/api/my-review?key=" + encodeURIComponent(KEY), { cache: "no-store" });
+        if (!res.ok) return;
+        const review = (await res.json()).review;
+        approved = review && review.state === "APPROVED" && /^https:\/\/github\.com\//.test(review.url || "") ? review
+          : review && review.state === "APPROVED" ? { ...review, url: "" } : null;
+        apply();
+      } catch (error) {
+        console.error(error);
+      }
+    }
+    check();
+    new MutationObserver(() => { if (/Approved|submitted|Submitted/.test(reviewBox.querySelector(".post-status")?.textContent || "")) check(); })
+      .observe(reviewBox, { subtree: true, childList: true, characterData: true });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+  }
 })();
 </script>
 """
