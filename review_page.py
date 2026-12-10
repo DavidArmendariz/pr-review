@@ -166,21 +166,33 @@ def meta(name):
 TOOLS = r"""
 <div id="inbox-tools" hidden>
   <style>
-    #inbox-tools { display: flex; gap: 6px; align-items: center; justify-content: flex-end; flex-wrap: wrap;
-      margin: 0 0 10px; font: 13px -apple-system, "Segoe UI", sans-serif; color: #dfe5e2; }
+    #inbox-tools { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; margin: 0 0 14px;
+      font: 13px -apple-system, "Segoe UI", sans-serif; color: var(--fg, #e4e8e5); }
     #inbox-tools.loose { position: absolute; top: 14px; right: 24px; margin: 0; }
-    #inbox-tools select, #inbox-tools button { font: inherit; font-size: 12.5px; border-radius: 6px; border: 1px solid #3d4642;
-      background-color: #1d2220; color: #dfe5e2; padding: 3px 8px; }
-    #inbox-tools select { cursor: pointer; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2393a0b0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 7px center; padding-right: 24px; }
-    #inbox-tools button { cursor: pointer; }
-    #inbox-tools button:hover { border-color: #62c29f; }
+    #inbox-tools .tools-title { display: none; }
+    #inbox-tools select, #inbox-tools button { font: inherit; font-size: 13px; height: 34px; border-radius: 8px;
+      border: 1px solid var(--line, #2c3330); background-color: var(--surface, #1a1e1c); color: var(--fg, #e4e8e5); padding: 0 12px; }
+    #inbox-tools select { cursor: pointer; appearance: none; -webkit-appearance: none; padding-right: 30px;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2398a39d' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 10px center; }
+    #inbox-tools button { cursor: pointer; font-weight: 500; transition: border-color .15s, background-color .15s; }
+    #inbox-tools button:hover { border-color: var(--accent, #6cc4ad); }
+    #inbox-tools button.primary { border-color: var(--accent, #6cc4ad); color: var(--accent, #6cc4ad); }
+    #inbox-tools button.primary:hover { background-color: var(--accent, #6cc4ad); color: var(--bg, #121514); }
     #inbox-tools button:disabled { opacity: .5; cursor: default; }
-    #inbox-tools .state { color: #e0a84a; }
-    #inbox-tools a { color: #6fc2a6; }
+    #inbox-tools .state { color: #e0a84a; font-size: 12.5px; line-height: 1.45; }
+    #inbox-tools .state:empty { display: none; }
+    #inbox-tools a { color: var(--accent, #6cc4ad); }
+    #inbox-tools.in-side { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 8px; margin: 22px 8px 0; }
+    #inbox-tools.in-side .tools-title { display: block; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em;
+      color: var(--muted, #98a39d); font-weight: 600; margin-bottom: 2px; }
+    #inbox-tools.in-side select, #inbox-tools.in-side button { width: 100%; }
+    #inbox-tools.in-side button { text-align: left; }
   </style>
+  <div class="tools-title">Review tools</div>
   <span class="state"></span>
   <select title="Who gives the second opinion"></select>
-  <button data-mode="opinion" title="Another model reviews this commit and adds what it finds to this page">Second opinion</button>
+  <button class="primary" data-mode="opinion" title="The model above reviews this commit too and adds what it finds to this page">Second opinion</button>
   <button data-mode="rebuild" title="Build this page again from scratch">Rebuild</button>
 </div>
 <script>
@@ -189,8 +201,10 @@ TOOLS = r"""
   const box = document.getElementById("inbox-tools");
   const state = box.querySelector(".state");
   const select = box.querySelector("select");
+  const side = document.querySelector("nav.side");
   const title = document.querySelector("h1");
-  if (title) title.before(box);
+  if (side && getComputedStyle(side).display !== "none") { side.append(box); box.classList.add("in-side"); }
+  else if (title) title.before(box);
   else box.classList.add("loose");
   const REBUILD_WARNING = "Rebuild replaces this page's content with a fresh review.\n\n" +
     "Kept: the page link, your ignores, the GitHub threads it follows.\n" +
@@ -216,7 +230,10 @@ TOOLS = r"""
     if (!select.options.length) {
       const taken = new Set([info.reviewer, ...(info.opinions || []).map(o => o.reviewer)]);
       const pick = (info.enabled.find(r => !taken.has(r.id)) || info.enabled[0] || {}).id;
-      select.innerHTML = info.enabled.map(r => `<option value="${r.id}" ${r.id === pick ? "selected" : ""}>${r.label}</option>`).join("");
+      const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      const short = box.classList.contains("in-side");
+      select.innerHTML = info.enabled.map(r => `<option value="${esc(r.id)}" title="${esc(r.label)}" ${r.id === pick ? "selected" : ""}>${esc(short ? r.label.split(" · ").pop() : r.label)}</option>`).join("");
+      select.title = "Who gives the second opinion";
     }
     clearTimeout(timer);
     if (run) timer = setTimeout(refresh, 30000);
