@@ -20,13 +20,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 REVIEWS_DIR = ROOT / "reviews"
 STYLE_FILE = Path(os.environ.get("PR_REVIEW_STYLE", ROOT / "style.md"))
-OVERRIDABLE = ("bugbot_logins", "noise_logins", "ticket", "verify_hint")
+OVERRIDABLE = ("bugbot_logins", "noise_logins", "ticket", "verify_hint", "demo_hint")
 DEFAULTS = {
     "accounts": [],
     "bugbot_logins": ["cursor", "cursor[bot]"],
     "noise_logins": ["github-actions", "codecov", "vercel", "sonarqubecloud", "dependabot[bot]"],
     "ticket": {"system": "none", "pattern": r"\b([A-Z]{2,6}-\d+)\b"},
     "verify_hint": "",
+    "demo_hint": "",
 }
 
 
@@ -103,6 +104,7 @@ def main():
         "right_session": os.environ.get("PR_REVIEW_ENGINE", "claude") != "claude" or session == wanted,
         "ticket": account["ticket"],
         "verify_hint": account["verify_hint"],
+        "demo_hint": account["demo_hint"],
         "bugbot_logins": account["bugbot_logins"],
         "noise_logins": account["noise_logins"],
         "style": str(STYLE_FILE) if STYLE_FILE.is_file() and STYLE_FILE.read_text().strip() else None,

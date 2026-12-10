@@ -10,7 +10,8 @@
    },
    "noise_logins": ["github-actions", "codecov", "sonarqubecloud"],
    "ticket": {"system": "linear", "pattern": "\\b([A-Z]{2,6}-\\d+)\\b"},
-   "verify_hint": "How to test a claim locally, e.g. a console command in the dev container."
+   "verify_hint": "How to test a claim locally, e.g. a console command in the dev container.",
+   "demo_hint": "How to run a PR's branch in an isolated copy of the app for a demo video, and how to stop it: never the checkout I work in."
   },
   {
    "name": "personal",
@@ -25,5 +26,6 @@
  "bugbot_logins": ["cursor", "cursor[bot]"],
  "noise_logins": ["github-actions", "codecov", "vercel", "sonarqubecloud", "dependabot[bot]"],
  "ticket": {"system": "none", "pattern": "\\b([A-Z]{2,6}-\\d+)\\b"},
- "verify_hint": ""
+ "verify_hint": "",
+ "demo_hint": ""
 }

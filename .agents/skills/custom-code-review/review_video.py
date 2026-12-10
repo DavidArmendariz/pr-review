@@ -4,13 +4,15 @@
 Usage: review_video.py <owner/repo> <number> [--force]
 
 Reads, in <reviews_dir>:
-  <repo-name>-<n>.scene.html   the diagram at 1600x900 (leave the bottom 100px clear for captions), with
+  <repo-name>-<n>.scene.html   the diagram at 1600x900 (leave the bottom 140px clear for captions), with
                                `window.show(i)` that shows everything up to step i and highlights step i
-  <repo-name>-<n>.steps.json   [{"caption": "...", "say": "optional spoken text"}, ...], 4 to 8 steps
+  <repo-name>-<n>.steps.json   [{"caption": "...", "pronounce": {"CSV": "C S V"}}, ...], 4 to 8 steps.
+                               The caption is shown and spoken word for word; the optional
+                               `pronounce` map only respells words for the voice.
 Writes <repo-name>-<n>.mp4 (H.264 + AAC) and <repo-name>-<n>.video.json ({fingerprint, seconds, steps}).
 Skips the render when the scene and steps are unchanged since the last one, unless --force.
 
-Each step is a still of the scene after show(i), held while its line is spoken. The voice is
+Each step is a still of the scene after show(i), held while its caption is spoken. The voice is
 Kyutai Pocket TTS (voice alba, REVIEW_VOICE to change), run on this machine from a pinned
 release binary cached in ~/.cache/pocket-tts-bin, so PR content never leaves it. REVIEW_TTS
 picks the engine: pocket (default), say (macOS), or off (captions only).
@@ -21,6 +23,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import socket
 import subprocess
@@ -59,8 +62,8 @@ FRAME = """<!doctype html><html><head><meta charset="utf-8">
 <style>
   html, body { margin: 0; width: %(w)dpx; height: %(h)dpx; overflow: hidden; }
   #scene { position: absolute; inset: 0; }
-  #caption { position: absolute; left: 0; right: 0; bottom: 0; min-height: 100px; box-sizing: border-box;
-    padding: 18px 64px; display: flex; align-items: center; justify-content: center; text-align: center;
+  #caption { position: absolute; left: 0; right: 0; bottom: 0; min-height: 130px; box-sizing: border-box;
+    padding: 18px 90px; display: flex; align-items: center; justify-content: center; text-align: center;
     background: rgba(12, 14, 13, .88); color: #f4f6f5; font: 500 30px/1.3 -apple-system, "Segoe UI", sans-serif; }
   #counter { position: absolute; right: 24px; top: 18px; font: 500 18px -apple-system, sans-serif; color: #8a948f; }
 </style></head><body>
@@ -215,8 +218,17 @@ def segment(still, audio, seconds, out):
 def load_steps(path):
     steps = json.loads(path.read_text())
     if not isinstance(steps, list) or not steps or not all(isinstance(s, dict) and s.get("caption") for s in steps):
-        raise VideoError(f"{path.name} must be a non-empty list of {{caption, say}} objects")
+        raise VideoError(f"{path.name} must be a non-empty list of {{caption}} objects")
     return steps
+
+
+def spoken_text(step):
+    """The caption as the voice reads it: the same words, respelled where `pronounce` says so."""
+    text = step["caption"]
+    pronounce = step.get("pronounce")
+    for written, sounded in (pronounce.items() if isinstance(pronounce, dict) else ()):
+        text = re.sub(rf"(?<!\w){re.escape(str(written))}(?!\w)", lambda _match: str(sounded), text)
+    return text
 
 
 def render(repo, number, force=False):
@@ -240,7 +252,7 @@ def render(repo, number, force=False):
         for index, step in enumerate(steps):
             still, audio, clip = work / f"{index}.png", work / f"{index}.wav", work / f"{index}.mp4"
             screenshot(frame, index, still, work / "chrome")
-            spoken = voice.speak(step.get("say") or step["caption"], audio)
+            spoken = voice.speak(spoken_text(step), audio)
             seconds = (spoken if spoken is not None else len(step["caption"].split()) / WORDS_PER_SECOND) + HOLD_SECONDS
             segment(still, audio if spoken is not None else None, seconds, clip)
             segments.append(clip)

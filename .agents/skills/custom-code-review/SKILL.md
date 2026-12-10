@@ -1,7 +1,7 @@
 ---
 name: custom-code-review
 description: Personal PR review. Reviews a pull request (with /code-review in Claude Code, or its own review pass in Cursor or Codex), collects what BugBot and teammates already said on it, and explains the PR (the problem, how it fixes it, an architecture diagram, a narrated video) plus every finding with code pointers and a possible fix, keeping my findings separate from BugBot's and people's. Reports as a local page the review inbox serves. Use when the user runs /custom-code-review [level] <PR number|URL>, or asks for "my review" / "the full review" of a PR.
-argument-hint: "[update|rebuild [confirmed]|requests|opinion] [low|medium|high|xhigh] [reviewer=<engine:model>] <PR number or URL>"
+argument-hint: "[update|rebuild [confirmed]|requests|opinion|demo] [low|medium|high|xhigh] [reviewer=<engine:model>] <PR number or URL>"
 ---
 
 # Custom code review
@@ -16,7 +16,8 @@ means the repo of the current directory.
 **Mode:** `update` re-checks an existing review against the PR's new commits (step 9);
 `rebuild` builds the page from scratch (steps 1-7); `requests` answers the page's
 Go deeper presses (step 7, "`requests` mode"); `opinion` adds a second reviewer's findings
-to an existing page (step 11). With no mode: `update` when
+to an existing page (step 11); `demo` records the change running on this machine (step
+12). With no mode: `update` when
 `<reviews_dir>/index.json` already has this PR, otherwise a fresh build.
 
 **Who is reviewing.** The review inbox passes `reviewer=<engine>:<model>`, for example
@@ -380,7 +381,7 @@ a voice explaining each move. The page's `section.video` (from `reference-page.h
 it once it exists.
 
 1. **Scene:** write `<reviews_dir>/<repo-name>-<n>.scene.html`: an HTML fragment (a
-   `<style>`, the markup, a `<script>`) for a 1600x900 frame, dark background, bottom 100px
+   `<style>`, the markup, a `<script>`) for a 1600x900 frame, dark background, bottom 140px
    left empty for the caption bar the renderer adds. **Keep it simple enough to read at a
    glance:**
    - **At most 5 boxes.** Merge or drop parts until it fits; the video tells the story,
@@ -395,12 +396,14 @@ it once it exists.
    Define `window.show = i => {…}` for that. The words that explain go in the caption and
    the voice, not in the boxes. No external images or fonts.
 2. **Steps:** write `<reviews_dir>/<repo-name>-<n>.steps.json`: 4 to 8
-   `{"caption": "...", "say": "..."}` objects telling the story in order: the problem
-   today, what triggers the flow, what each piece does, what the PR changes, the main risk
-   a finding points at, and the verdict. One sentence each, plain words, no code names.
-   `caption` is on screen (at most about 12 words); `say` is spoken and may be a little
-   longer; spell out what a voice would mangle ("C S V", "Reg C F"). Keep the whole video
-   under about 60 seconds.
+   `{"caption": "..."}` objects telling the story in order: the problem today, what
+   triggers the flow, what each piece does, what the PR changes, the main risk a finding
+   points at, and the verdict. One sentence each, at most 20 words, plain words, no code
+   names. **The caption is what the voice says, word for word**: there is no separate
+   spoken text, so what I read and what I hear always match. Only when the voice would
+   mangle a word, add `"pronounce": {"CSV": "C S V", "Reg CF": "Reg C F"}` to that step:
+   it respells those words for the voice and changes nothing on screen. Keep the whole
+   video under about 60 seconds.
 3. **Render:** `python3 <skill dir>/review_video.py <repo> <n>` (add `--force` to redo an
    unchanged scene). It prints `{seconds, steps, voice, has_audio}` and writes
    `<repo-name>-<n>.mp4`. It skips the render when the scene and steps are unchanged.
@@ -638,3 +641,48 @@ added to the existing page. Never rewrite or delete the first reviewer's cards.
    No video in this mode.
 6. **Chat:** one line: agreed, disagreed and new counts, plus the page's inbox link.
 
+## 12. Demo video (`demo` mode)
+
+The inbox's **Record demo** starts this mode. Goal: prove the change works by running the
+PR's code on this machine and recording it, as a second video under the walkthrough. It
+needs an existing page; it doesn't review anything and doesn't rewrite the page.
+
+Every run ends by writing `<reviews_dir>/<repo-name>-<n>.demo.json`, which the inbox shows
+on the page:
+`{"status": "recorded" | "failed" | "skipped", "commit": "<sha recorded>", "recorded_at":
+"<UTC ISO time>", "title": "<what the video shows, one plain sentence>", "checks":
+[{"text": "<a result the video proves, plain words>", "ok": true}], "left_out": "<what
+couldn't be shown and why, or omit>", "reason": "<why there is no video, for skipped>"}`
+
+1. Step 0, then read the page's `REVIEW.commit` and the PR's head. Record the head commit.
+2. **Can it be shown?** Skip (status `skipped`, with the reason in one plain sentence) when
+   the PR changes nothing a person can see or call (a refactor, a migration alone, CI), or
+   when `demo_hint` from step 0 is empty and the repo's own agent instructions don't say
+   how to run it in an isolated copy.
+3. **Isolated copy, never my checkout.** I work in `repo_path`: don't switch its branch,
+   don't start, stop or restart its app, and don't touch its database. Follow `demo_hint`
+   and the repo's agent instructions to get a separate copy on the PR's head, with its own
+   app and data, and check `git rev-parse HEAD` there equals the head sha. If it can't be
+   started (no memory, a missing login, a failing boot) after one retry, skip with that
+   reason.
+4. **One flow, the main happy path**: a user doing what the PR is for, with valid input,
+   ending in success, in 4 to 8 steps and under about 90 seconds. Add a second flow only
+   for a clearly different screen or role. No error cases; the tests cover those.
+5. **Made-up data only.** Create what the flow needs through the app's own screens or
+   services in the copy, with obviously fake names. Never show or use a real person's
+   data. Turn on any feature switch the flow needs in the copy only.
+6. **Record a real browser** driving the copy (Playwright in a scratch folder outside the
+   repo; when the repo has its own demo-recording skill, use its helpers and layout, but
+   stop before anything that posts to the PR or waits for me). Check every expected result
+   in code and list each in `checks`. A check that fails is the point of the demo: keep
+   recording, set its `ok` to false and the status to `failed`.
+7. **Nothing that needs me.** Never wait for a sign-in or an answer. Leave out any part
+   that needs my login to another service and name it in `left_out`.
+8. Save one H.264 MP4 (flows joined) as `<reviews_dir>/<repo-name>-<n>.demo.mp4`. Look at a
+   middle and a last frame before finishing: no error page, no login screen, no real names.
+9. **A failed check becomes a finding:** add it as a card in the page's New findings group
+   (step 6 markup, with a Post to PR box) and one sentence in the verdict. Otherwise leave
+   the page file alone.
+10. **Clean up:** stop what you started, as `demo_hint` says. Post nothing to GitHub. Set
+    `checked_at` in `index.json`.
+11. **Chat:** one line: recorded, failed (which check) or skipped (why), plus the page link.

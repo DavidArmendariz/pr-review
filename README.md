@@ -47,6 +47,14 @@ Claude runs are `claude --bg` sessions (`claude attach <id>`); Cursor and Codex 
 child processes of the inbox with a log link on the row. Cursor and Codex send the code they
 read to their own providers: check that's allowed for each repo.
 
+## Demo video
+
+**Record demo** on a review page runs the PR's code in an isolated copy of the app on this
+machine, records the main happy path in a real browser and shows it under the walkthrough,
+with the results it checked. It needs a `demo_hint` in `config.json` saying how to start and
+stop such a copy for that repo; it never touches the checkout you work in, uses made-up data
+only and posts nothing. When the change can't be shown, the page says why instead.
+
 ## Your review style
 
 The skill is shared; preferences aren't. Each person keeps a `style.md` at the root of this

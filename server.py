@@ -48,7 +48,8 @@ GEN_LOCK = threading.Lock()
 GEN_STALE_AFTER = datetime.timedelta(hours=2)
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-MODES = {"update": "Update review", "rebuild": "Review", "requests": "Go deeper", "opinion": "Second opinion"}
+MODES = {"update": "Update review", "rebuild": "Review", "requests": "Go deeper", "opinion": "Second opinion",
+         "demo": "Demo video"}
 VIDEO_CHUNK = 1 << 20
 STYLE_MAX_CHARS = 20000
 GH_CACHE = {}
@@ -474,6 +475,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path.startswith("/review/") and path.endswith("/video.mp4"):
                 return self.send_video(path[len("/review/"):-len("/video.mp4")])
+            if path.startswith("/review/") and path.endswith("/demo.mp4"):
+                return self.send_video(path[len("/review/"):-len("/demo.mp4")], ".demo.mp4")
             if path.startswith("/review/"):
                 name = path[len("/review/"):]
                 body = review_page.render(name)
@@ -487,10 +490,10 @@ class Handler(BaseHTTPRequestHandler):
             pass
         self.send(404, {"error": "not found"})
 
-    def send_video(self, name):
+    def send_video(self, name, suffix=".mp4"):
         """Serves a review's video with byte ranges, which browsers need to seek."""
         review_page.source(name)
-        video = review_config.REVIEWS_DIR / f"{name}.mp4"
+        video = review_config.REVIEWS_DIR / f"{name}{suffix}"
         if not video.is_file():
             return self.send(404, {"error": "no video"})
         size = video.stat().st_size
@@ -627,8 +630,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, {"error": "bad key or mode"})
         if reviewer is not None and reviewer not in {choice["id"] for choice in reviewers.choices()["enabled"]}:
             return self.send(400, {"error": "that reviewer isn't enabled in settings"})
-        if mode == "opinion" and not local_review_url(repo, int(number)):
-            return self.send(409, {"error": "a second opinion needs a review page first"})
+        if mode in ("opinion", "demo") and not local_review_url(repo, int(number)):
+            return self.send(409, {"error": f"a {MODES[mode].lower()} needs a review page first"})
         if key in generating_state(read_json(REVIEWS_INDEX)):
             return self.send(409, {"error": "a review is already being generated for this PR"})
         try:

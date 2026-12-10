@@ -198,6 +198,7 @@ TOOLS = r"""
   <span class="state"></span>
   <select title="Who gives the second opinion"></select>
   <button class="primary" data-mode="opinion" title="The model above reviews this commit too and adds what it finds to this page">Second opinion</button>
+  <button data-mode="demo" title="Runs this PR's code in an isolated copy of the app on this machine and records it working. Takes a while.">Record demo</button>
   <button data-mode="rebuild" title="Build this page again from scratch">Rebuild</button>
 </div>
 <script>
@@ -214,7 +215,7 @@ TOOLS = r"""
   const REBUILD_WARNING = "Rebuild replaces this page's content with a fresh review.\n\n" +
     "Kept: the page link, your ignores, the GitHub threads it follows.\n" +
     "Lost: fixed/changed history, Go deeper explanations and corrections, edited Post to PR drafts.\n\nRebuild anyway?";
-  const VERBS = { update: "Updating", rebuild: "Rebuilding", requests: "Going deeper", opinion: "Second opinion" };
+  const VERBS = { update: "Updating", rebuild: "Rebuilding", requests: "Going deeper", opinion: "Second opinion", demo: "Recording demo" };
   let wasRunning = false;
   let timer = null;
 
@@ -637,6 +638,61 @@ LEAN = r"""
 """
 
 
+DEMO = r"""
+<style>
+  section.demo { margin: 22px 0; }
+  section.demo video { width: 100%; border-radius: 12px; border: 1px solid var(--line, #2c3330); background: #000; display: block; }
+  section.demo .demo-note { color: var(--muted, #98a39d); font-size: 13.5px; margin: 8px 0 0; }
+  section.demo .demo-note.stale { color: var(--med, #e0a84a); }
+  section.demo ul { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 14px; }
+  section.demo li::before { content: "✓  "; color: var(--ok, #6fc285); }
+  section.demo li.bad::before { content: "✗  "; color: var(--high, #f0706a); }
+</style>
+<script>
+(function () {
+  const info = __DEMO__;
+  if (!info) return;
+  const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const section = document.createElement("section");
+  section.className = "demo";
+  const recorded = info.status === "recorded" || info.status === "failed";
+  const reviewed = typeof REVIEW !== "undefined" ? String(REVIEW.commit || "") : "";
+  const stale = recorded && info.commit && reviewed && !reviewed.startsWith(String(info.commit).slice(0, 7)) && !String(info.commit).startsWith(reviewed.slice(0, 7));
+  const checks = (info.checks || []).map(c => `<li class="${c.ok === false ? "bad" : ""}">${esc(c.text)}</li>`).join("");
+  section.innerHTML = `<h2 id="demo">Demo: the change running on this machine</h2>`
+    + (recorded && info.has_video ? `<video controls preload="metadata" playsinline src="${location.pathname.replace(/\/$/, "")}/demo.mp4"></video>` : "")
+    + (info.title ? `<p class="demo-note">${esc(info.title)}</p>` : "")
+    + (checks ? `<ul>${checks}</ul>` : "")
+    + (stale ? `<p class="demo-note stale">Recorded on an older commit (${esc(String(info.commit).slice(0, 7))}). Record demo again to show the current one.</p>` : "")
+    + (info.left_out ? `<p class="demo-note">Not shown: ${esc(info.left_out)}</p>` : "")
+    + (!recorded ? `<p class="demo-note">No demo video: ${esc(info.reason || "it couldn't be recorded.")}</p>` : "");
+  const after = document.querySelector("section.video") || document.querySelector(".lean-summary");
+  const wrap = document.querySelector(".wrap") || document.body;
+  after ? after.after(section) : wrap.prepend(section);
+  const links = document.querySelector('nav.side a[href="#video"]') || document.querySelector('nav.side a[href="#start"]');
+  if (links && recorded) {
+    const link = links.cloneNode(false);
+    link.hidden = false; link.href = "#demo"; link.textContent = "Demo";
+    links.getAttribute("href") === "#video" ? links.after(link) : links.before(link);
+  }
+})();
+</script>
+"""
+
+
+def demo_info(name):
+    """What the demo run left for this page, or None."""
+    path = review_config.REVIEWS_DIR / f"{name}.demo.json"
+    try:
+        info = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(info, dict):
+        return None
+    info["has_video"] = (review_config.REVIEWS_DIR / f"{name}.demo.mp4").is_file()
+    return info
+
+
 def render(name):
     html = source(name).read_text()
     shim = SHIM.replace("__NAME__", json.dumps(name))
@@ -646,7 +702,7 @@ def render(name):
         page = None
     if page:
         key = json.dumps(f"{page[0]}#{page[1]}").replace("<", "\\u003c")
-        tools = LEAN + TOOLS.replace("__KEY__", key) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name))
+        tools = LEAN + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name))
         end = html.lower().rfind("</body>")
         html = html[:end] + tools + html[end:] if end >= 0 else html + tools
     if html.lstrip()[:9].lower() == "<!doctype":
