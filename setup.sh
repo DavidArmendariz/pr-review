@@ -9,7 +9,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-SKILL="$ROOT/.claude/skills/custom-code-review"
+SKILL="$ROOT/.agents/skills/custom-code-review"
 CONFIG="$ROOT/config.json"
 problems=0
 

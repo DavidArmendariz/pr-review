@@ -3,7 +3,7 @@
 
 Run: python3 server.py   then open http://127.0.0.1:8765
 Settings: config.json next to this file (accounts, their GitHub logins, Claude Code configs and
-repo checkouts), shared with the /custom-code-review skill in .claude/skills/; see config.example.json.
+repo checkouts), shared with the /custom-code-review skill in .agents/skills/; see config.example.json.
 Env: PR_REVIEW_PORT (8765), PR_REVIEW_CONFIG (settings path).
 Needs: gh (logged in to every account's GitHub login) and claude on PATH.
 
@@ -29,7 +29,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE / ".claude" / "skills" / "custom-code-review"))
+sys.path.insert(0, str(HERE / ".agents" / "skills" / "custom-code-review"))
 import page_db  # noqa: E402
 import review_config  # noqa: E402
 import review_page  # noqa: E402

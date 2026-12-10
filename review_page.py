@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SKILL_DIR = HERE / ".claude" / "skills" / "custom-code-review"
+SKILL_DIR = HERE / ".agents" / "skills" / "custom-code-review"
 sys.path.insert(0, str(SKILL_DIR))
 import page_db  # noqa: E402
 import post_comment  # noqa: E402

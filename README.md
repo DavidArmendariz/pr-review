@@ -79,7 +79,9 @@ to change the tool itself.
 
 - `server.py`, `index.html`: the inbox. `review_page.py`: serves review pages and answers
   their buttons.
-- `.claude/skills/custom-code-review/`: the skill, its scripts and `reference-page.html`, the
+- `.agents/skills/custom-code-review/`: the skill (the cross-tool Agent Skills location, which
+  Codex and Cursor read; `.claude/skills/custom-code-review` links to it for Claude Code), its
+  scripts and `reference-page.html`, the
   template every review page starts from (a fictional example review, not a real PR).
 - `setup.sh`: first-time setup, link repair and the `submit_review.py` permission rule.
 - `config.json` (gitignored), `config.example.json`.
