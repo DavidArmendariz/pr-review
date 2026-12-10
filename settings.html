@@ -29,7 +29,10 @@
   .models { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 16px; }
   .model { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 13.5px; }
   .model .id { color: var(--muted); font-size: 12px; }
-  .model input[type=radio] { margin-left: auto; }
+  .model .default, .model .make-default { margin-left: auto; font-size: 12px; white-space: nowrap; }
+  .model .default { color: var(--good); font-weight: 600; }
+  .model .make-default { visibility: hidden; }
+  .model:hover .make-default { visibility: visible; }
   .bar { position: sticky; bottom: 0; background: var(--bg); padding: 10px 0; display: flex; gap: 12px; align-items: center; border-top: 1px solid var(--border); }
   button { font: inherit; font-size: 13px; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 6px; padding: 5px 14px; cursor: pointer; }
   button:disabled { opacity: .55; cursor: default; }
@@ -47,7 +50,7 @@
 <body>
 <main>
   <header><h1>Settings</h1><a href="/">Back to the inbox</a></header>
-  <p class="sub">Tick the models you want in the inbox's dropdowns, and pick the default reviewer. Lists come from each tool on this Mac.</p>
+  <p class="sub">Tick the models you want in the reviewer dropdowns. The default runs when you don't pick one. Lists come from each tool on this Mac.</p>
 
   <h2>Reviewers</h2>
   <div id="engines">Loading…</div>
@@ -84,7 +87,8 @@ function render() {
       <div class="models">${models.map(m => `<label class="model" data-name="${esc((m.label + " " + m.id).toLowerCase())}">
         <input type="checkbox" data-id="${esc(m.id)}" ${enabled.has(m.id) ? "checked" : ""}>
         <span>${esc(m.label.split(" · ").slice(1).join(" · "))} <span class="id">${esc(m.model)}</span></span>
-        <input type="radio" name="default" title="Default reviewer" value="${esc(m.id)}" ${m.id === current ? "checked" : ""}>
+        ${m.id === current ? '<span class="default">Default</span>'
+          : enabled.has(m.id) ? `<button class="link make-default" data-default="${esc(m.id)}">Make default</button>` : ""}
       </label>`).join("") || '<span class="sub">No model matches.</span>'}</div>
     </div>`;
   }).join("") || "No reviewers found. Install Claude Code, Cursor's agent or Codex.";
@@ -100,10 +104,10 @@ document.addEventListener("change", event => {
   const el = event.target;
   if (el.dataset.id) {
     el.checked ? enabled.add(el.dataset.id) : enabled.delete(el.dataset.id);
-    if (!el.checked && el.dataset.id === current) { enabled.add(current); el.checked = true; markDirty("The default reviewer stays on. Pick another default first."); return; }
+    if (!el.checked && el.dataset.id === current) { enabled.add(current); el.checked = true; markDirty("The default reviewer stays on. Make another one the default first."); return; }
+    render();
     markDirty();
   }
-  if (el.name === "default") { current = el.value; enabled.add(current); render(); markDirty(); }
 });
 document.addEventListener("input", event => {
   const engine = event.target.dataset.filter;
@@ -116,6 +120,8 @@ document.addEventListener("input", event => {
   box.setSelectionRange(at, at);
 });
 document.addEventListener("click", event => {
+  const pick = event.target.dataset?.default;
+  if (pick) { event.preventDefault(); current = pick; render(); markDirty(); return; }
   const engine = event.target.dataset?.expand;
   if (!engine) return;
   expanded.has(engine) ? expanded.delete(engine) : expanded.add(engine);
