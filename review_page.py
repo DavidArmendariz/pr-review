@@ -267,13 +267,13 @@ CHAT_WIDGET = r"""
     #pr-chat .fab .dot { position: absolute; top: 4px; right: 4px; width: 12px; height: 12px; border-radius: 50%;
       background: #e0a84a; border: 2px solid var(--c-bg); display: none; }
     #pr-chat.busy .fab .dot { display: block; }
-    #pr-chat .panel { position: fixed; right: 22px; bottom: 88px; z-index: 60; width: min(420px, calc(100vw - 32px));
+    #pr-chat .panel { position: fixed; right: 22px; bottom: 88px; z-index: 60; width: min(500px, calc(100vw - 32px));
       height: min(600px, calc(100vh - 120px)); display: none; flex-direction: column; background: var(--c-panel);
       color: var(--c-text); border: 1px solid var(--c-line); border-radius: 14px; box-shadow: 0 16px 48px rgba(0,0,0,.5); overflow: hidden; }
     #pr-chat.open .panel { display: flex; }
     #pr-chat .head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--c-line); }
     #pr-chat .head strong { flex: 1; font-size: 14px; }
-    #pr-chat select { font: inherit; font-size: 12px; max-width: 180px; background-color: var(--c-bg); color: var(--c-text);
+    #pr-chat select { font: inherit; font-size: 12px; max-width: 240px; background-color: var(--c-bg); color: var(--c-text);
       border: 1px solid var(--c-line); border-radius: 6px; padding: 2px 6px; cursor: pointer; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2393a0b0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 7px center; padding-right: 22px; }
     #pr-chat .icon { background: none; border: none; color: var(--c-muted); cursor: pointer; font-size: 12.5px; padding: 2px 4px; }
     #pr-chat .icon:hover { color: var(--c-text); }
