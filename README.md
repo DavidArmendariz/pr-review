@@ -72,8 +72,8 @@ to change the tool itself.
 - Review page: the inbox opens it from this machine (`/review/<repo-name>-<n>`), and answers
   its buttons itself. Post to PR, Approve / Request changes / Comment and Sync run `gh`
   straight away, with no Claude session. Go deeper starts a background session and the
-  page shows when it's done. The copy on claude.ai is a read-only backup: its buttons are
-  off, because a page there can only wake a cloud session, not one on this machine.
+  page shows when it's done. Pages are never published to claude.ai: a page there can only
+  wake a cloud session, not one on this machine.
 
 ## Layout
 

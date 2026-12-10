@@ -14,8 +14,8 @@ URL. With no PR, use the current branch's PR (`gh pr view --json number`). A bar
 means the repo of the current directory.
 
 **Mode:** `update` re-checks an existing review against the PR's new commits (step 9);
-`rebuild` builds the page from scratch (steps 1-7); `requests` handles the page's
-queued presses (step 7, "`requests` mode"). With no mode: `update` when
+`rebuild` builds the page from scratch (steps 1-7); `requests` answers the page's
+Go deeper presses (step 7, "`requests` mode"). With no mode: `update` when
 `<reviews_dir>/index.json` already has this PR, otherwise a fresh build.
 
 **Rebuild over an existing page asks first**, unless the arguments include `confirmed`
@@ -71,8 +71,8 @@ Before anything else, with the PR as a URL:
   an account in `config.json`.
 - If `right_session` is false, stop: this PR belongs to the `<account>` account, so it must
   be reviewed from a Claude Code session using `claude_config_dir` (work: `claude`, personal:
-  `claude-personal`). Reviewing it here would send its code and publish its page to the
-  wrong claude.ai account. Say exactly that and do nothing else.
+  `claude-personal`). Reviewing it here would run it under the
+  wrong Claude account. Say exactly that and do nothing else.
 - Keep the output: `repo_path`, `reviews_dir`, `ticket`, `verify_hint` and the bot lists are
   used below. Every `index.json` entry gets `"account": "<account>"`.
 
@@ -157,23 +157,23 @@ Line numbers from /code-review may be diff positions, not file lines; locate the
 Then dedupe: a /code-review finding that matches an existing thread (same code, same
 failure) goes under the earlier raiser with "also found by /code-review", not twice.
 
-## 6. Report as a private artifact
+## 6. Report as a local page
 
-The report is an Artifact page, not chat text. Before writing it, load the `artifact-design`
-skill (page contract, theming, layout) and the `artifact-diagramming` skill (inline SVG that
-works in light and dark). Artifacts are private by default: **never share it, never pass
-capabilities that expose it to others, and don't link it from the PR.**
+The report is an HTML page on this machine, not chat text, and it is never published:
+the review inbox serves it at `http://127.0.0.1:8765/review/<repo-name>-<number>` and
+answers its buttons. Before drawing the diagram, load the `artifact-diagramming` skill
+(inline SVG that works in light and dark). **Never publish it as an artifact, never share
+it, and don't link it from the PR.**
 
-**File and URL.** Write the page to `<reviews_dir>/<repo-name>-<number>.html`. Keep a
-map of PR → page in `<reviews_dir>/index.json`:
-`{"example-org/storefront#1234": {"url": "https://claude.ai/...", "commit": "<reviewed head sha>", "reviewed_at": "YYYY-MM-DD"}}`
-(older entries may be a bare URL string; rewrite them in this shape). Write `commit` after
-the page is published. Then, as the very last step of every run that has an index entry
+**File and index.** Write the page to `<reviews_dir>/<repo-name>-<number>.html`. Keep a
+map of PR → reviewed commit in `<reviews_dir>/index.json`:
+`{"example-org/storefront#1234": {"commit": "<reviewed head sha>", "reviewed_at": "YYYY-MM-DD", "account": "<account>"}}`
+(older entries may carry a claude.ai `url` or be a bare URL string; drop the URL and
+rewrite them in this shape). Write `commit` after the page file is saved. Then, as the very last step of every run that has an index entry
 (a build, an update, a rebuild, or an update that stops at "no new commits"), set
 `"checked_at"` to the current UTC time (`date -u +%Y-%m-%dT%H:%M:%S+00:00`): the review
-inbox treats a `checked_at` later than the run's start as "the run finished". If the PR
-already has a URL, read it (`Artifact action: "read"`) and republish to that `url`; otherwise publish new with `icon: "code"`, then save the entry.
-Title: `PR <number> review`. Description: the PR title.
+inbox treats a `checked_at` later than the run's start as "the run finished".
+Title: `PR <number> review`.
 
 **Building the page.** Start from `<skill dir>/reference-page.html`, a
 complete working review page (a fictional example PR), never from scratch or memory:
@@ -182,13 +182,12 @@ complete working review page (a fictional example PR), never from scratch or mem
    all the buttons (Post to PR, review box, Go deeper, Copy prompt, Ignore, quiet-thread
    collapse, GitHub threads, Sync).
 3. Edit the one `REVIEW` config block at the top of the `<script>`: `repo`, `number`,
-   `commit` (head sha), `branch`, `page` (artifact URL; fill it in after the first publish
-   and republish), `source` (the local file path), `me` (my GitHub login).
+   `commit` (head sha), `branch`, `source` (the local file path), `me` (my GitHub login).
 4. Replace the content: `<title>`, header, sidebar links and counts, Start here, What it
    does, the diagram, every finding card, Dropped, the verdict and the review box text,
    keeping the markup patterns described below (class names and `data-*` attributes the
    scripts read).
-5. Publish it (the claude.ai copy is a read-only backup; no `capabilities`).
+5. Check the scripts still parse (`node --check` on the `<script>` contents).
 When you improve the page's look or behaviour on a real review, port only the improved
 `<style>`, scripts and markup patterns back into `reference-page.html`, keeping its
 fictional example content. Never copy a real review over it: this repo is public, and
@@ -314,14 +313,10 @@ and the In plain words bullets on the page too, not only the chat answer.
 
 ## 7. Post to PR box
 
-I read the page on the copy the review inbox serves (`http://127.0.0.1:8765/review/<repo-name>-<n>`,
-the same file as `<reviews_dir>/<repo-name>-<n>.html`). There the buttons talk to the inbox,
-which posts with `gh` itself: no Claude session is involved in Post to PR, the review box
-or Sync. The claude.ai copy is a read-only backup: nothing listens to it, so the page
-switches those buttons off there. Copy is the fallback that always works.
-
-**Publishing:** no `capabilities` are needed. Never rely on a session being woken by the
-page: only cloud sessions can be.
+I read the page as the review inbox serves it (`http://127.0.0.1:8765/review/<repo-name>-<n>`).
+Its buttons talk to the inbox, which posts with `gh` itself: no Claude session is involved
+in Post to PR, the review box or Sync. Opened any other way (as a file), the page switches
+those buttons off. Copy is the fallback that always works.
 
 **Draft text in each box:** written as I'd write it on GitHub: 2-6 sentences, what
 breaks and the suggested fix, inline code in backticks, no severity labels, no "AI"
@@ -431,8 +426,7 @@ sync <repo> <n>`. The inbox runs the same sync when I open the page, press Sync,
 The card already explains it simply, so a **Go deeper** press (a request starting "Go
 deeper on this finding from my /custom-code-review …", handled in `requests` mode), a
 pasted Copy prompt, or any "explain this finding more" asks for the real mechanism. Update
-the card in the page file, republish the claude.ai copy, and for a request write its
-`done` ack last.
+the card in the page file, and for a request write its `done` ack last.
 
 1. **Verify before explaining.** Read the code at the reviewed commit and on master, and
    test the claim when it can be tested (a probe in the project's dev environment as the
@@ -447,8 +441,8 @@ the card in the page file, republish the claude.ai copy, and for a request write
    bullets if checking changed them, with a one-line "Correction to the first version: …"
    in What breaks when you were wrong; add one `explained` tag (no variants); update the
    unposted Post to PR draft if it no longer fits; update the verdict, review box and
-   diagram marker if whether the PR blocks changed. Republish and say in chat in one line
-   what changed on the page.
+   diagram marker if whether the PR blocks changed. Save the page file and say in chat in
+   one line what changed on the page.
 
 If I say I still don't understand, go back to simple: fix the In plain words bullets
 rather than adding more detail.
@@ -458,17 +452,15 @@ rather than adding more detail.
 Goal: keep the same page and its history, and show what changed since the reviewed
 commit. Never delete a card.
 
-1. **Load the state.** From `index.json` take the page `url` and the reviewed `commit`
-   (`OLD`). `Artifact action: "read"` the page and build on what comes back (merge it into
-   `<reviews_dir>/<repo-name>-<n>.html` if they differ). Read the ignores and threads
+1. **Load the state.** From `index.json` take the reviewed `commit` (`OLD`), and build on
+   the page file `<reviews_dir>/<repo-name>-<n>.html`. Read the ignores and threads
    (`page_db.py list <repo> <n> ignored`, then `threads`). Get the new head (`NEW`) with
    `gh pr view <n> -R <repo> --json headRefOid`. **Refresh the page script** every run:
    replace the page's `<script>` block with the one in `reference-page.html`, keeping the
    page's own `const REVIEW = {…};` object, so pages built before a template fix get it
    (`node --check` the result). If the template's script uses CSS classes the page lacks,
-   copy those rules too. A page file must not start with its own
-   `<!doctype html>…<body>` line: the publish adds one, and a second nests the page.
-   If `NEW == OLD`: republish the page to its `url` (same `file_path`), run a thread sync, set the entry's `checked_at` (see "File and URL"), say "no new commits", and
+   copy those rules too.
+   If `NEW == OLD`: save the refreshed page, run a thread sync, set the entry's `checked_at` (see "File and URL"), say "no new commits", and
    stop.
 2. **Start /code-review** on the PR (same level as before, default medium) in the
    background, as in step 1. While it runs:
@@ -500,12 +492,14 @@ commit. Never delete a card.
    - The diagram markers: grey out fixed findings, add markers for new High/Medium ones.
    - Verdict and review box: count only open, non-ignored findings, and lead with the
      change, e.g. "2 fixed, 1 still blocking (1), 1 new". Set `data-blocking` again.
-6. **Publish to the same URL**, run a thread sync, then update the `index.json` entry's
+6. **Save the page file**, run a thread sync, then update the `index.json` entry's
    `commit` to `NEW`, `reviewed_at` to today, and `checked_at` to now. If you improved the page's markup or
    scripts along the way, port those changes into `reference-page.html` as in step 5 of
    "Building the page" (fictional content stays; never copy a real review over it).
-7. **Chat:** three lines: what got fixed, what's still open, what's new, plus the link.
+7. **Chat:** three lines: what got fixed, what's still open, what's new, plus the page's
+   inbox link.
 
 ## 10. Chat reply
 
-Three lines max: the verdict, the count of findings per group, and the artifact link.
+Three lines max: the verdict, the count of findings per group, and the page's inbox link
+(`http://127.0.0.1:8765/review/<repo-name>-<n>`).

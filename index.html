@@ -90,8 +90,7 @@ const flashes = {};
 
 function reviewActions(pr) {
   const parts = [];
-  const pageUrl = pr.localUrl || pr.reviewUrl;
-  if (pageUrl) parts.push(`<a class="btn" href="${esc(pageUrl)}" target="_blank" rel="noopener">Review page</a>`);
+  if (pr.reviewUrl) parts.push(`<a class="btn" href="${esc(pr.reviewUrl)}" target="_blank" rel="noopener">Review page</a>`);
   if (pr.reviewUrl && pr.commitsSinceReview > 0 && !pr.generating) {
     const n = pr.commitsSinceReview;
     parts.push(`<span class="stale" title="Reviewed at ${esc((pr.reviewedCommit || "").slice(0, 7))}">${n} new commit${n === 1 ? "" : "s"} since review</span>`);

@@ -566,13 +566,12 @@ const REVIEW = {
   number: 1234,
   commit: "3f9c2e1a7b5d4c8e9f0a1b2c3d4e5f6a7b8c9d0e",
   branch: "shop-123-outbox-pack",
-  page: "https://claude.ai/artifact/EXAMPLE",
   source: "~/pr-review/reviews/storefront-1234.html",
   me: "your-github-login",
   bugbot: ["cursor", "cursor[bot]"],
 };
-// The buttons that reach GitHub or Claude work on the copy the review inbox serves, where
-// window.claude is the inbox. The claude.ai copy has nothing listening, so they're off there.
+// The buttons that reach GitHub or Claude work when the review inbox serves the page: its
+// window.claude is the inbox. Opened any other way, nothing listens, so they're off.
 const LOCAL = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
 const INBOX_ONLY = "Open this review from the inbox (Review page) to use this button.";
 // Every press is saved as requests/<id>; the inbox answers with acks/<id>: "working", then
@@ -816,7 +815,7 @@ const Acks = (function () {
       "Verify it first: read the code at the reviewed commit " + PR.commit + " (git fetch origin " + PR.branch + ", then git show \"" + PR.commit + ":<path>\") and on master, and test the claim if it can be tested (a Rails probe in the dev container, callers, deploy scripts).",
       "Then explain, still in plain language with short sections and any term defined: how this part works today, what the PR changes, a step-by-step example of it going wrong with the real code, whether you agree (and whether the severity should change), and the fix with code, including any spec changes it forces.",
       "",
-      "Update this finding's card on my review page " + PR.page + " (source file " + PR.source + "): put the verified detail in its Technical detail section (What breaks, Related code with links, Verified with probe output, Possible fix), fix the severity tag and the In plain words bullets if checking changed them, add the \"explained\" tag, and republish.",
+      "Update this finding's card in my review page file " + PR.source + ": put the verified detail in its Technical detail section (What breaks, Related code with links, Verified with probe output, Possible fix), fix the severity tag and the In plain words bullets if checking changed them, add the \"explained\" tag, and save the file.",
     ].filter((line, i, all) => line !== "" || all[i - 1] !== "").join("\n");
   }
 
