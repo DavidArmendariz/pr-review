@@ -99,7 +99,7 @@ def main():
         "reviews_dir": str(REVIEWS_DIR),
         "claude_config_dir": wanted,
         "session_config_dir": session,
-        "right_session": session == wanted,
+        "right_session": os.environ.get("PR_REVIEW_ENGINE", "claude") != "claude" or session == wanted,
         "ticket": account["ticket"],
         "verify_hint": account["verify_hint"],
         "bugbot_logins": account["bugbot_logins"],

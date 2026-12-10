@@ -199,6 +199,7 @@
     border-radius: 8px; background: var(--high-bg); font-size: 13.5px; }
   .review-box .confirm button { font: 500 13px var(--sans); border-radius: 8px; padding: 5px 11px; cursor: pointer;
     border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
+  section.video video { width: 100%; border-radius: 12px; border: 1px solid var(--line); background: #000; display: block; }
   footer { margin-top: 44px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); padding-top: 14px; }
   a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (max-width: 600px) {
@@ -224,6 +225,7 @@
   <a href="https://github.com/example-org/storefront/pull/1234/files" target="_blank" rel="noopener">Diff</a>
   <a href="https://linear.app/example-org/issue/SHOP-123" target="_blank" rel="noopener">SHOP-123</a>
   <div class="side-title">On this page</div>
+  <a href="#video" class="video-link" hidden>Video</a>
   <a href="#start">Start here</a>
   <a href="#what">What it does</a>
   <a href="#architecture">Architecture</a>
@@ -246,6 +248,10 @@
     <a href="https://github.com/example-org/storefront/pull/1234/files" target="_blank" rel="noopener">Diff</a>
     <a href="https://linear.app/example-org/issue/SHOP-123" target="_blank" rel="noopener">SHOP-123 (In Review)</a>
   </div>
+  <section class="video" hidden>
+    <h2 id="video">Video walkthrough</h2>
+    <video controls preload="metadata" playsinline></video>
+  </section>
   <h2 id="start">Start here: what the outbox is</h2>
   <section class="start">
     <p>The <strong>outbox</strong> is a to-do list the app keeps for billing. When an order changes (paid, refunded), the code writes a row saying "tell billing about this", in the same database transaction as the order change. A job then works through the list and tells billing. If the order change rolls back, the row disappears with it, so billing never hears about something that didn't happen.</p>
@@ -429,7 +435,7 @@ Event.new(**attrs)</pre>
     <div class="gh-thread" data-thread="bugbot-origin" hidden></div>
   </article>
 
-  <h2 id="new">New findings from /code-review <span class="count">3</span></h2>
+  <h2 id="new">New findings <span class="count">3</span></h2>
 
   <article class="finding" data-card="the-compatibility-view-has-no-primary-key">
     <header>
@@ -555,7 +561,7 @@ The other notes are minor cleanups.</textarea>
     </div>
   </div>
 
-  <footer>Reviewed head <code>3f9c2e1</code> · /code-review medium · 1 Jan 2026 · Nothing goes to GitHub unless you press Post to PR.</footer>
+  <footer>Reviewed head <code>3f9c2e1</code> · Reviewed by Cursor · Gemini 4 Neon High, medium · 1 Jan 2026 · Nothing goes to GitHub unless you press Post to PR.</footer>
 </div>
 </div>
 
@@ -1238,5 +1244,15 @@ const Acks = (function () {
       }, error => console.error(error));
     }).catch(error => console.error(error));
   }
+})();
+(function () {
+  // The review inbox serves this page's video beside it; the section stays hidden until it loads.
+  const section = document.querySelector("section.video");
+  const link = document.querySelector(".video-link");
+  if (!section || !LOCAL) return;
+  const video = section.querySelector("video");
+  video.addEventListener("loadedmetadata", () => { section.hidden = false; if (link) link.hidden = false; });
+  video.addEventListener("error", () => console.error("no video for this review yet"));
+  video.src = location.pathname.replace(/\/$/, "") + "/video.mp4";
 })();
 </script>

@@ -1,7 +1,7 @@
 ---
 name: custom-code-review
-description: Personal PR review. Runs /code-review on a pull request, collects what BugBot and teammates already said on it, and explains the PR (the problem, how it fixes it, an architecture diagram) plus every finding with code pointers and a possible fix, keeping my findings separate from BugBot's and people's. Reports as a private Artifact page. Use when the user runs /custom-code-review [level] <PR number|URL>, or asks for "my review" / "the full review" of a PR.
-argument-hint: "[update|rebuild [confirmed]|requests] [low|medium|high|xhigh] <PR number or URL>"
+description: Personal PR review. Reviews a pull request (with /code-review in Claude Code, or its own review pass in Cursor or Codex), collects what BugBot and teammates already said on it, and explains the PR (the problem, how it fixes it, an architecture diagram, a narrated video) plus every finding with code pointers and a possible fix, keeping my findings separate from BugBot's and people's. Reports as a local page the review inbox serves. Use when the user runs /custom-code-review [level] <PR number|URL>, or asks for "my review" / "the full review" of a PR.
+argument-hint: "[update|rebuild [confirmed]|requests|opinion] [low|medium|high|xhigh] [reviewer=<engine:model>] <PR number or URL>"
 ---
 
 # Custom code review
@@ -15,8 +15,23 @@ means the repo of the current directory.
 
 **Mode:** `update` re-checks an existing review against the PR's new commits (step 9);
 `rebuild` builds the page from scratch (steps 1-7); `requests` answers the page's
-Go deeper presses (step 7, "`requests` mode"). With no mode: `update` when
+Go deeper presses (step 7, "`requests` mode"); `opinion` adds a second reviewer's findings
+to an existing page (step 11). With no mode: `update` when
 `<reviews_dir>/index.json` already has this PR, otherwise a fresh build.
+
+**Who is reviewing.** The review inbox passes `reviewer=<engine>:<model>`, for example
+`reviewer=cursor:gemini-4-neon-high`, and its label in the prompt. Record it as `"reviewer"`
+in the `index.json` entry and name it in the page footer. Without one, you are
+`claude:<your model>`.
+
+**Claude Code, Cursor or Codex.** The inbox runs this skill in any of the three. Some steps
+use Claude Code tools; outside Claude Code:
+- No `/code-review` skill: do the review pass yourself (step 1).
+- No AskUserQuestion: the inbox already confirmed a rebuild, so never ask; never wait for
+  an answer, since nobody reads a background run's chat.
+- No `artifact-diagramming` skill: write the diagram as inline SVG with `currentColor` and
+  the page's CSS variables, so it works in light and dark.
+- Run every command yourself; nothing is started for you in the background.
 
 **Rebuild over an existing page asks first**, unless the arguments include `confirmed`
 (the review inbox passes `rebuild confirmed` after its own confirmation dialog). Before
@@ -53,6 +68,7 @@ In this skill's folder:
   file-level).
 - `page_db.py`: the page's local data (button presses and their outcomes, followed
   threads, ignores); sessions read and write it through its CLI.
+- `review_video.py`: renders the narrated walkthrough video (step 6b).
 - `reference-page.html`: the complete working review page used as the template.
 The scripts pick the account's GitHub login by themselves.
 
@@ -69,19 +85,29 @@ Before anything else, with the PR as a URL:
 `python3 <skill dir>/review_config.py where <PR URL>`
 - If it exits with "isn't in any account", stop and tell me to add the repo (or its owner) to
   an account in `config.json`.
-- If `right_session` is false, stop: this PR belongs to the `<account>` account, so it must
+- If `right_session` is false (it is only ever false in Claude Code), stop: this PR belongs to the `<account>` account, so it must
   be reviewed from a Claude Code session using `claude_config_dir` (work: `claude`, personal:
   `claude-personal`). Reviewing it here would run it under the
   wrong Claude account. Say exactly that and do nothing else.
 - Keep the output: `repo_path`, `reviews_dir`, `ticket`, `verify_hint` and the bot lists are
   used below. Every `index.json` entry gets `"account": "<account>"`.
 
-## 1. Start /code-review first
+## 1. Start the review pass first
 
-It is the slow part, so launch it before anything else: call the Skill tool with
-`skill: "code-review"` and `args: "<level> <PR>"`. It runs in the background and reports
-back as a message; keep working while it runs, and wait for its report before step 5.
-Don't run your own reviewer agents in parallel; /code-review is the review.
+**In Claude Code:** it is the slow part, so launch it before anything else: call the Skill
+tool with `skill: "code-review"` and `args: "<level> <PR>"`. It runs in the background and
+reports back as a message; keep working while it runs, and wait for its report before
+step 5. Don't run your own reviewer agents in parallel; /code-review is the review.
+
+**In Cursor or Codex:** do the pass yourself, after step 2 gives you the diff and the code
+at head. Read the whole diff and every changed file at the head sha, plus the callers of
+what changed. Hunt for correctness bugs a reviewer would block on: wrong money or counts,
+lost or duplicated data, missing authorization or scoping, races and retries that run twice,
+migrations that lock or break on deploy, nil and empty cases, and broken rules from the
+repo's AGENTS.md / CLAUDE.md. The level sets the bar: `low` only what clearly breaks,
+`medium` also likely problems, `high` and up also risky edge cases. Write each finding as
+`path:line`, what breaks, and why, then treat this list exactly as step 5 treats
+/code-review's findings. Everywhere below, "/code-review" means this pass.
 
 ## 2. Gather context while it runs
 
@@ -296,7 +322,8 @@ the reference page must not contain any real repo, PR, person, ticket, code or l
    the **review box** (step 7): a textarea prefilled with a review summary that matches
    the verdict, and Request changes / Comment / Approve buttons. Put the button that
    matches the verdict first and make it primary.
-8. **Footer:** head sha reviewed, /code-review level, date. Note that nothing goes to GitHub unless I press Post to PR.
+8. **Footer:** head sha reviewed, the reviewer label and level ("Reviewed by Cursor ·
+   Gemini 4 Neon High, medium"), date. Note that nothing goes to GitHub unless I press Post to PR.
 
 Rules: escape all code and comment text before inserting it into HTML. No blockquotes.
 Plain language. Balance old and new context: each finding's **What breaks** first says
@@ -310,6 +337,39 @@ The same zero-context rule applies to explanations in chat ("I don't understand 
 Go deeper answers): start from what the subsystem is and where its data lives, then the
 worked example, then the change. If I say I still don't understand, simplify Start here
 and the In plain words bullets on the page too, not only the chat answer.
+
+## 6b. Narrated video
+
+Every build, rebuild and update gets a short video that walks through the change, so I can
+watch it before reading. It is the architecture diagram, revealed one piece at a time, with
+a voice explaining each move. The page's `section.video` (from `reference-page.html`) shows
+it once it exists.
+
+1. **Scene:** write `<reviews_dir>/<repo-name>-<n>.scene.html`: an HTML fragment (a
+   `<style>`, the markup, a `<script>`) for a 1600x900 frame, dark background, large text
+   (24px or more), bottom 100px left empty for the caption bar the renderer adds. Draw the
+   same boxes and arrows as the page's architecture diagram, in plain words, and mark what
+   the PR adds or changes in a second colour. Define `window.show = i => {…}` so that step
+   `i` shows everything up to `i` and highlights step `i` (everything else dimmed, not
+   hidden, from step 0 onwards, so the viewer always sees the whole picture). No external
+   images or fonts.
+2. **Steps:** write `<reviews_dir>/<repo-name>-<n>.steps.json`: 4 to 8
+   `{"caption": "...", "say": "..."}` objects telling the story in order: the problem
+   today, what triggers the flow, what each piece does, what the PR changes, the main risk
+   a finding points at, and the verdict. One sentence each, plain words, no code names.
+   `caption` is on screen (at most about 14 words); `say` is spoken and may be a little
+   longer; spell out what a voice would mangle ("C S V", "Reg C F"). Keep the whole video
+   under about 90 seconds.
+3. **Render:** `python3 <skill dir>/review_video.py <repo> <n>` (add `--force` to redo an
+   unchanged scene). It prints `{seconds, steps, voice, has_audio}` and writes
+   `<repo-name>-<n>.mp4`. It skips the render when the scene and steps are unchanged.
+4. **Check it:** `has_audio` must be true unless it says the voice is off. If you can read
+   images, look at one still (`ffmpeg -ss <seconds/2> -i <mp4> -frames:v 1 /tmp/f.png`): no
+   overlapping boxes, no text cut off, the caption readable. Fix the scene and re-render.
+   If the render fails, leave the page without a video and say why in chat; never block
+   the review on it.
+5. **Updates:** edit the scene and steps only where the change or the verdict moved, then
+   render again (the fingerprint skips it when nothing changed).
 
 ## 7. Post to PR box
 
@@ -492,14 +552,47 @@ commit. Never delete a card.
    - The diagram markers: grey out fixed findings, add markers for new High/Medium ones.
    - Verdict and review box: count only open, non-ignored findings, and lead with the
      change, e.g. "2 fixed, 1 still blocking (1), 1 new". Set `data-blocking` again.
-6. **Save the page file**, run a thread sync, then update the `index.json` entry's
+6. **Video:** update the scene and steps for what the new commits changed and render it
+   again (step 6b).
+7. **Save the page file**, run a thread sync, then update the `index.json` entry's
    `commit` to `NEW`, `reviewed_at` to today, and `checked_at` to now. If you improved the page's markup or
    scripts along the way, port those changes into `reference-page.html` as in step 5 of
    "Building the page" (fictional content stays; never copy a real review over it).
-7. **Chat:** three lines: what got fixed, what's still open, what's new, plus the page's
+8. **Chat:** three lines: what got fixed, what's still open, what's new, plus the page's
    inbox link.
 
 ## 10. Chat reply
 
 Three lines max: the verdict, the count of findings per group, and the page's inbox link
 (`http://127.0.0.1:8765/review/<repo-name>-<n>`).
+
+## 11. Second opinion (`opinion` mode)
+
+The inbox's **Second opinion** starts this mode with another reviewer than the one that
+built the page (`reviewer=` names you). Goal: an independent check of the same commit,
+added to the existing page. Never rewrite or delete the first reviewer's cards.
+
+1. Step 0, then load `index.json` and the page file `<reviews_dir>/<repo-name>-<n>.html`.
+   Review the commit in `REVIEW.commit` (the reviewed commit), not a newer head: fetch it
+   and read the code there.
+2. **Review on your own first:** do the review pass from step 1 (in Claude Code, run
+   /code-review) and verify every finding as in step 5, before reading the page's
+   findings, so their framing doesn't steer you.
+3. **Compare with the page.** For each of your confirmed or plausible findings:
+   - **Already on the page** (same code, same failure): add a tag to that card,
+     `<span class="tag">also found by <reviewer label></span>`, and nothing else.
+   - **Disagree with a card** (you can show from the code that it's wrong): add one line at
+     the end of that card's What breaks, "Second opinion (<reviewer label>): …", with the
+     code that shows it. Don't change its severity or the verdict yourself.
+   - **New:** add it as a normal card (In plain words, Technical detail, Post to PR box) in
+     a section `<h2 id="opinion-<engine>">Second opinion: <reviewer label> <span class="count">N</span></h2>`
+     placed before "Dropped", with a sidebar link and count. A later opinion from the same
+     reviewer replaces that section's cards.
+4. Add one sentence to the verdict naming the opinion and what it changed ("Second opinion
+   (Codex · GPT-6-Luna): agrees on 2 findings, adds 1 Medium"). If a new finding is
+   blocking, say so there and set `data-blocking` again.
+5. Save the page file, append `{"reviewer": "<id>", "at": "<UTC ISO time>", "new": N,
+   "agreed": M}` to the entry's `"opinions"` list in `index.json`, and set `checked_at`.
+   No video in this mode.
+6. **Chat:** one line: agreed, disagreed and new counts, plus the page's inbox link.
+

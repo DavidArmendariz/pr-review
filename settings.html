@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Settings · Review Inbox</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5f6b7a; --border: #e2e6eb;
+    --accent: #2f6fde; --bad: #c8352b; --good: #3c7a4a; --chip: #eef1f5; --code: #f1f3f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111418; --card: #1a1e24; --text: #e6e9ee; --muted: #93a0b0; --border: #2a3039;
+      --accent: #6c9cf0; --bad: #f0706a; --good: #6fc285; --chip: #242a33; --code: #20262e; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 16px 64px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  h1 { font-size: 20px; margin: 0; flex: 1; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 28px 0 8px; font-weight: 600; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); font-size: 13px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; margin-bottom: 10px; }
+  .engine-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+  .engine-head strong { font-size: 15px; }
+  .filter { font: inherit; font-size: 13px; border: 1px solid var(--border); background: var(--bg); color: var(--text);
+    border-radius: 6px; padding: 3px 8px; margin-left: auto; width: 200px; }
+  .models { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 16px; }
+  .model { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 13.5px; }
+  .model .id { color: var(--muted); font-size: 12px; }
+  .model input[type=radio] { margin-left: auto; }
+  .bar { position: sticky; bottom: 0; background: var(--bg); padding: 10px 0; display: flex; gap: 12px; align-items: center; border-top: 1px solid var(--border); }
+  button { font: inherit; font-size: 13px; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 6px; padding: 5px 14px; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  button.link { background: none; border: none; color: var(--accent); padding: 0; font-size: 13px; }
+  .ok { color: var(--good); } .err { color: var(--bad); }
+  details.skill > summary { cursor: pointer; font-weight: 600; }
+  #skill { margin-top: 10px; }
+  #skill pre { white-space: pre-wrap; word-break: break-word; background: var(--code); border-radius: 6px; padding: 10px 12px; font-size: 12.5px; }
+  #skill code { background: var(--code); border-radius: 4px; padding: 0 4px; font-size: 12.5px; }
+  #skill pre code { background: none; padding: 0; }
+  #skill h1 { font-size: 18px; } #skill h2 { font-size: 14px; text-transform: none; letter-spacing: 0; color: var(--text); margin-top: 22px; }
+  #skill h3 { font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Settings</h1><a href="/">Back to the inbox</a></header>
+  <p class="sub">Tick the models you want in the inbox's dropdowns, and pick the default reviewer. Lists come from each tool on this Mac.</p>
+
+  <h2>Reviewers</h2>
+  <div id="engines">Loading…</div>
+  <div class="bar"><button id="save" disabled>Save</button><span id="status" class="sub"></span></div>
+
+  <h2>Review skill</h2>
+  <div class="card">
+    <details class="skill" open>
+      <summary>custom-code-review/SKILL.md</summary>
+      <div id="skill">Loading…</div>
+    </details>
+  </div>
+</main>
+<script>
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let catalog = [];
+let enabled = new Set();
+let current = null;
+const expanded = new Set();
+const filters = {};
+
+function render() {
+  const engines = [...new Set(catalog.map(m => m.engine))];
+  document.getElementById("engines").innerHTML = engines.map(engine => {
+    const all = catalog.filter(m => m.engine === engine);
+    const on = all.filter(m => enabled.has(m.id)).length;
+    const term = (filters[engine] || "").toLowerCase();
+    const models = all.filter(m => term ? (m.label + " " + m.id).toLowerCase().includes(term) : (expanded.has(engine) || enabled.has(m.id)))
+      .sort((a, b) => enabled.has(b.id) - enabled.has(a.id));
+    const toggle = term || all.length === on ? "" : `<button class="link" data-expand="${esc(engine)}">${expanded.has(engine) ? "Show only the ones on" : `Show all ${all.length}`}</button>`;
+    return `<div class="card" data-engine="${esc(engine)}">
+      <div class="engine-head"><strong>${esc(all[0].engine_label)}</strong><span class="sub">${on} of ${all.length} on</span>${toggle}
+        <input class="filter" type="search" placeholder="Find a model" data-filter="${esc(engine)}" value="${esc(filters[engine] || "")}"></div>
+      <div class="models">${models.map(m => `<label class="model" data-name="${esc((m.label + " " + m.id).toLowerCase())}">
+        <input type="checkbox" data-id="${esc(m.id)}" ${enabled.has(m.id) ? "checked" : ""}>
+        <span>${esc(m.label.split(" · ").slice(1).join(" · "))} <span class="id">${esc(m.model)}</span></span>
+        <input type="radio" name="default" title="Default reviewer" value="${esc(m.id)}" ${m.id === current ? "checked" : ""}>
+      </label>`).join("") || '<span class="sub">No model matches.</span>'}</div>
+    </div>`;
+  }).join("") || "No reviewers found. Install Claude Code, Cursor's agent or Codex.";
+}
+
+function markDirty(text) {
+  document.getElementById("save").disabled = false;
+  document.getElementById("status").textContent = text || "Unsaved changes";
+  document.getElementById("status").className = "sub";
+}
+
+document.addEventListener("change", event => {
+  const el = event.target;
+  if (el.dataset.id) {
+    el.checked ? enabled.add(el.dataset.id) : enabled.delete(el.dataset.id);
+    if (!el.checked && el.dataset.id === current) { enabled.add(current); el.checked = true; markDirty("The default reviewer stays on. Pick another default first."); return; }
+    markDirty();
+  }
+  if (el.name === "default") { current = el.value; enabled.add(current); render(); markDirty(); }
+});
+document.addEventListener("input", event => {
+  const engine = event.target.dataset.filter;
+  if (!engine) return;
+  filters[engine] = event.target.value;
+  const at = event.target.selectionStart;
+  render();
+  const box = document.querySelector(`[data-filter="${engine}"]`);
+  box.focus();
+  box.setSelectionRange(at, at);
+});
+document.addEventListener("click", event => {
+  const engine = event.target.dataset?.expand;
+  if (!engine) return;
+  expanded.has(engine) ? expanded.delete(engine) : expanded.add(engine);
+  render();
+});
+
+document.getElementById("save").onclick = async () => {
+  const button = document.getElementById("save");
+  const status = document.getElementById("status");
+  button.disabled = true;
+  try {
+    const res = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json", "X-PR-Review": "1" },
+      body: JSON.stringify({ default: current, enabled: [...enabled] }) });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error);
+    enabled = new Set(body.settings.enabled);
+    current = body.settings.default;
+    render();
+    status.textContent = "Saved"; status.className = "ok";
+  } catch (error) {
+    console.error(error);
+    button.disabled = false;
+    status.textContent = "Not saved: " + error.message; status.className = "err";
+  }
+};
+
+async function loadSettings() {
+  try {
+    const res = await fetch("/api/settings");
+    const body = await res.json();
+    catalog = body.catalog;
+    enabled = new Set(body.settings.enabled);
+    current = body.settings.default;
+    render();
+  } catch (error) {
+    console.error(error);
+    document.getElementById("engines").innerHTML = `<span class="err">${esc(error.message)}</span>`;
+  }
+}
+
+async function loadSkill() {
+  const box = document.getElementById("skill");
+  try {
+    const text = await (await fetch("/api/skill")).text();
+    const body = text.replace(/^---\n[\s\S]*?\n---\n/, "");
+    if (window.marked) box.innerHTML = window.marked.parse(body, { headerIds: false });
+    else box.innerHTML = `<pre>${esc(text)}</pre>`;
+    box.querySelectorAll("a").forEach(a => { a.target = "_blank"; a.rel = "noopener"; });
+  } catch (error) {
+    console.error(error);
+    box.innerHTML = `<span class="err">${esc(error.message)}</span>`;
+  }
+}
+
+loadSettings();
+const script = document.createElement("script");
+script.src = "https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js";
+script.onload = loadSkill;
+script.onerror = loadSkill;
+document.head.append(script);
+</script>
+</body>
+</html>

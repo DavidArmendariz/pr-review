@@ -33,6 +33,7 @@ sys.path.insert(0, str(HERE / ".agents" / "skills" / "custom-code-review"))
 import page_db  # noqa: E402
 import review_config  # noqa: E402
 import review_page  # noqa: E402
+import reviewers  # noqa: E402
 
 PORT = int(os.environ.get("PR_REVIEW_PORT", "8765"))
 STATE_DIR = HERE / "state"
@@ -45,7 +46,8 @@ GEN_LOCK = threading.Lock()
 GEN_STALE_AFTER = datetime.timedelta(hours=2)
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-BG_ID_RE = re.compile(r"backgrounded · ([0-9a-f]+)")
+MODES = {"update": "Update review", "rebuild": "Review", "requests": "Go deeper", "opinion": "Second opinion"}
+VIDEO_CHUNK = 1 << 20
 PAGE_API_RE = re.compile(r"^/api/page/([A-Za-z0-9_.-]+)/(db|set|delete|message)$")
 PAGE_COLLECTIONS = ("requests", "threads", "ignored")
 DOC_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,120}$")
@@ -145,6 +147,8 @@ def generating_state(reviews):
         first_page_written = not entry["had_review"] and key in reviews
         current = review_entry(reviews, key).get("commit")
         commit_moved = entry.get("from_commit") is not None and current not in (None, entry["from_commit"])
+        if entry.get("pid") and not reviewers.alive(entry["pid"]):
+            return False
         return not too_old and not first_page_written and not commit_moved and not checked_since(reviews, key, started)
 
     with GEN_LOCK:
@@ -173,14 +177,15 @@ def commits_since(account, repo, reviewed, head):
         return None
 
 
-def start_review(key, repo, number, mode):
+def start_review(key, repo, number, mode, reviewer=None):
+    reviewer = reviewer or reviewers.load_settings()["default"]
     account = account_for(repo)
     if not account:
         raise RuntimeError(f"{repo} isn't in any account in config.json")
     path = account.repos.get(repo)
     if not path or not Path(path).is_dir():
         raise RuntimeError(f"no local checkout configured for {repo} in the {account.name} account's repos")
-    label = {"update": "Update review", "requests": "Go deeper"}.get(mode, "Review")
+    label = f"{MODES.get(mode, 'Review')} #{number}"
     # The inbox already asked before a rebuild, so the skill must not ask again in a background session.
     mode_args = "rebuild confirmed" if mode == "rebuild" else mode
     env = dict(os.environ)
@@ -190,21 +195,18 @@ def start_review(key, repo, number, mode):
         env.pop("CLAUDE_CONFIG_DIR", None)
     else:
         env["CLAUDE_CONFIG_DIR"] = account.claude_config_dir
-    result = subprocess.run(
-        ["claude", "--bg", "-n", f"{label} #{number}", f"/custom-code-review {mode_args} https://github.com/{repo}/pull/{number}"],
-        capture_output=True, text=True, timeout=60, cwd=path, env=env,
-    )
-    match = BG_ID_RE.search(result.stdout)
-    if not match:
-        raise RuntimeError(f"claude did not start ({account.name}): {(result.stdout + result.stderr).strip()[:300]}")
+    try:
+        run = reviewers.launch(reviewer, mode_args, f"https://github.com/{repo}/pull/{number}", label, path, env)
+    except reviewers.ReviewerError as error:
+        raise RuntimeError(f"{error} ({account.name})") from error
     with GEN_LOCK:
         state = read_json(GEN_FILE)
         reviews = read_json(REVIEWS_INDEX)
-        state[key] = {"id": match.group(1), "started": now_utc().isoformat(timespec="seconds"), "mode": mode,
-                      "account": account.name, "had_review": key in reviews,
+        state[key] = {**run, "label": reviewers.label_for(reviewer), "started": now_utc().isoformat(timespec="seconds"),
+                      "mode": mode, "account": account.name, "had_review": key in reviews,
                       "from_commit": review_entry(reviews, key).get("commit")}
         GEN_FILE.write_text(json.dumps(state, indent=1))
-    return match.group(1)
+    return run["id"]
 
 
 def local_review_url(repo, number):
@@ -255,6 +257,8 @@ def pr_details(account, pr, done, reviews, generating):
         "youReviewed": any(r["author"].get("login") == account.login for r in latest),
         "done": done.get(key) == view["headRefOid"],
         "reviewUrl": local_review_url(repo, pr["number"]),
+        "reviewer": entry.get("reviewer"),
+        "opinions": entry.get("opinions", []),
         "reviewedCommit": entry.get("commit"),
         "commitsSinceReview": commits_since(account, repo, entry.get("commit"), view["headRefOid"]),
         "generating": generating.get(key),
@@ -376,7 +380,7 @@ def inbox():
         pruned = {k: v for k, v in current.items() if k in open_keys}
         if pruned != current and not any(view.get("error") for view in views):
             DONE_FILE.write_text(json.dumps(pruned, indent=1))
-    return {"accounts": views}
+    return {"accounts": views, "reviewers": reviewers.choices()}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -405,8 +409,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/api/prs":
             return self.send(200, inbox())
+        if path == "/settings":
+            return self.send(200, (HERE / "settings.html").read_bytes(), "text/html; charset=utf-8")
+        if path == "/api/settings":
+            return self.send(200, {"catalog": reviewers.catalog(), "settings": reviewers.load_settings()})
+        if path == "/api/skill":
+            return self.send(200, (reviewers.SKILL_DIR / "SKILL.md").read_bytes(), "text/plain; charset=utf-8")
+        if path.startswith("/runs/"):
+            log = reviewers.log_path(path[len("/runs/"):])
+            if log:
+                return self.send(200, log.read_bytes(), "text/plain; charset=utf-8")
+            return self.send(404, {"error": "not found"})
         page_api = PAGE_API_RE.match(path)
         try:
+            if path.startswith("/review/") and path.endswith("/video.mp4"):
+                return self.send_video(path[len("/review/"):-len("/video.mp4")])
             if path.startswith("/review/"):
                 name = path[len("/review/"):]
                 body = review_page.render(name)
@@ -419,6 +436,55 @@ class Handler(BaseHTTPRequestHandler):
         except review_page.UnknownPageError:
             pass
         self.send(404, {"error": "not found"})
+
+    def send_video(self, name):
+        """Serves a review's video with byte ranges, which browsers need to seek."""
+        review_page.source(name)
+        video = review_config.REVIEWS_DIR / f"{name}.mp4"
+        if not video.is_file():
+            return self.send(404, {"error": "no video"})
+        size = video.stat().st_size
+        start, end = 0, size - 1
+        wanted = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range", ""))
+        if wanted and (wanted.group(1) or wanted.group(2)):
+            if wanted.group(1):
+                start = int(wanted.group(1))
+                end = min(int(wanted.group(2)), size - 1) if wanted.group(2) else size - 1
+            else:
+                start = max(0, size - int(wanted.group(2)))
+            if start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.end_headers()
+                return None
+        self.send_response(206 if wanted else 200)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Cache-Control", "no-store")
+        if wanted:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        with open(video, "rb") as data:
+            data.seek(start)
+            left = end - start + 1
+            while left > 0:
+                chunk = data.read(min(VIDEO_CHUNK, left))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                left -= len(chunk)
+        return None
+
+    def save_settings(self, body):
+        enabled = body.get("enabled")
+        if not isinstance(enabled, list) or not isinstance(body.get("default"), str):
+            return self.send(400, {"error": "bad settings"})
+        try:
+            settings = reviewers.save_settings(body["default"], [str(r) for r in enabled])
+        except reviewers.ReviewerError as error:
+            return self.send(400, {"error": str(error)})
+        return self.send(200, {"settings": settings})
 
     def page_post(self, name, action, body):
         try:
@@ -449,7 +515,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlparse(self.path).path
         page_api = PAGE_API_RE.match(path)
-        allowed = path in ("/api/done", "/api/generate") or (page_api and page_api.group(2) != "db")
+        allowed = path in ("/api/done", "/api/generate", "/api/settings") or (page_api and page_api.group(2) != "db")
         # Custom header forces a CORS preflight, so other sites can't write here, post to GitHub or start sessions.
         if not allowed or not self.local_host() or self.headers.get("X-PR-Review") != "1":
             return self.send(404, {"error": "not found"})
@@ -462,8 +528,10 @@ class Handler(BaseHTTPRequestHandler):
         if page_api:
             return self.page_post(page_api.group(1), page_api.group(2), body)
         repo, _, number = str(body.get("key", "")).partition("#")
+        if path == "/api/settings":
+            return self.save_settings(body)
         if path == "/api/generate":
-            return self.generate(body.get("key", ""), repo, number, body.get("mode"))
+            return self.generate(body.get("key", ""), repo, number, body.get("mode"), body.get("reviewer"))
         sha = body.get("sha")
         if not REPO_RE.match(repo) or not number.isdigit() or (sha is not None and not SHA_RE.match(sha)):
             return self.send(400, {"error": "bad key or sha"})
@@ -476,13 +544,17 @@ class Handler(BaseHTTPRequestHandler):
             DONE_FILE.write_text(json.dumps(done, indent=1))
         self.send(200, {"ok": True})
 
-    def generate(self, key, repo, number, mode):
-        if not REPO_RE.match(repo) or not number.isdigit() or mode not in ("update", "rebuild", "requests"):
+    def generate(self, key, repo, number, mode, reviewer):
+        if not REPO_RE.match(repo) or not number.isdigit() or mode not in MODES:
             return self.send(400, {"error": "bad key or mode"})
+        if reviewer is not None and reviewer not in {choice["id"] for choice in reviewers.choices()["enabled"]}:
+            return self.send(400, {"error": "that reviewer isn't enabled in settings"})
+        if mode == "opinion" and not local_review_url(repo, int(number)):
+            return self.send(409, {"error": "a second opinion needs a review page first"})
         if key in generating_state(read_json(REVIEWS_INDEX)):
             return self.send(409, {"error": "a review is already being generated for this PR"})
         try:
-            session = start_review(key, repo, number, mode)
+            session = start_review(key, repo, number, mode, reviewer)
         except (RuntimeError, subprocess.TimeoutExpired) as error:
             return self.send(502, {"error": str(error)})
         self.send(200, {"session": session})

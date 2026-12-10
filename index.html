@@ -50,7 +50,13 @@
   .add { color: var(--good); } .del { color: var(--bad); }
   .ci-failing { color: var(--bad); } .ci-running { color: var(--warn); } .ci-passing { color: var(--good); }
   .old { color: var(--warn); font-weight: 600; }
-  .actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .actions { display: flex; gap: 6px; flex-shrink: 1; max-width: 62%; }
+  .group { display: inline-flex; gap: 4px; align-items: center; }
+  select { font: inherit; font-size: 12.5px; border: 1px solid var(--border); background: var(--card); color: var(--text);
+    border-radius: 6px; padding: 3px 6px; max-width: 250px; }
+  .gen a { color: var(--accent); }
+  .run { margin-top: 4px; }
+  .run .gen { white-space: normal; }
   .muted-row { opacity: .6; }
   .empty { color: var(--muted); padding: 12px 2px; }
   .error { color: var(--bad); }
@@ -65,6 +71,7 @@
   <header>
     <h1>Review inbox</h1>
     <span class="sub" id="status">Loading…</span>
+    <a class="btn" href="/settings">Settings</a>
     <button id="refresh">Refresh</button>
   </header>
   <div id="list"></div>
@@ -87,6 +94,34 @@ function age(iso) {
 
 const GEN_POLL_MS = 30 * 1000;
 const flashes = {};
+let reviewerChoices = { default: null, enabled: [] };
+const picked = {};
+const pickedOpinion = {};
+const VERBS = { update: "Updating review", requests: "Going deeper", opinion: "Getting a second opinion" };
+const labelOf = id => (reviewerChoices.enabled.find(r => r.id === id) || {}).label || id;
+
+function reviewerSelect(kind, pr, selected) {
+  const options = reviewerChoices.enabled.map(r =>
+    `<option value="${esc(r.id)}" ${r.id === selected ? "selected" : ""}>${esc(r.label)}${r.id === reviewerChoices.default ? " (default)" : ""}</option>`).join("");
+  return `<select data-${kind}="${esc(pr.key)}" title="${kind === "opinion" ? "Who gives the second opinion" : "Who runs the review"}">${options}</select>`;
+}
+
+function opinionDefault(pr) {
+  const ids = reviewerChoices.enabled.map(r => r.id);
+  const taken = new Set([pr.reviewer, ...(pr.opinions || []).map(o => o.reviewer)]);
+  return ids.find(id => !taken.has(id)) || ids.find(id => id !== pr.reviewer) || ids[0];
+}
+
+function runningLine(pr) {
+  const run = pr.generating;
+  const mins = Math.max(0, Math.round((Date.now() - new Date(run.started)) / 60000));
+  const verb = VERBS[run.mode] || (pr.reviewUrl ? "Rebuilding" : "Generating");
+  const who = run.label ? ` · ${esc(run.label)}` : "";
+  const follow = run.log
+    ? `<a href="/runs/${esc(run.log)}" target="_blank" rel="noopener">log</a>`
+    : `<code data-copy="claude attach ${esc(run.id)}" title="Click to copy">claude attach ${esc(run.id)}</code>`;
+  return `<span class="gen">${verb}… ${mins}m${who} · ${follow}</span>`;
+}
 
 function reviewActions(pr) {
   const parts = [];
@@ -96,15 +131,17 @@ function reviewActions(pr) {
     parts.push(`<span class="stale" title="Reviewed at ${esc((pr.reviewedCommit || "").slice(0, 7))}">${n} new commit${n === 1 ? "" : "s"} since review</span>`);
   }
   if (pr.generating) {
-    const mins = Math.max(0, Math.round((Date.now() - new Date(pr.generating.started)) / 60000));
-    const verb = pr.generating.mode === "update" ? "Updating review" : pr.generating.mode === "requests" ? "Going deeper" : pr.reviewUrl ? "Rebuilding" : "Generating";
-    parts.push(`<span class="gen" title="Click the command to copy it">${verb}… ${mins}m · <code data-copy="claude attach ${esc(pr.generating.id)}">claude attach ${esc(pr.generating.id)}</code></span>`);
+    // The running line sits under the title (see row), where it has room.
   } else if (pr.canGenerate && pr.reviewUrl) {
     const primary = pr.commitsSinceReview > 0 ? ' class="primary"' : "";
-    parts.push(`<button${primary} data-generate="${esc(pr.key)}" data-mode="update" title="Re-check each finding against the new code and look for new problems">Update review</button>`);
-    parts.push(`<button data-generate="${esc(pr.key)}" data-mode="rebuild" title="Build the page again from scratch">Rebuild</button>`);
+    parts.push(`<span class="group">${reviewerSelect("reviewer", pr, picked[pr.key] || reviewerChoices.default)}`
+      + `<button${primary} data-generate="${esc(pr.key)}" data-mode="update" title="Re-check each finding against the new code and look for new problems">Update review</button>`
+      + `<button data-generate="${esc(pr.key)}" data-mode="rebuild" title="Build the page again from scratch">Rebuild</button></span>`);
+    parts.push(`<span class="group">${reviewerSelect("opinion", pr, pickedOpinion[pr.key] || opinionDefault(pr))}`
+      + `<button data-generate="${esc(pr.key)}" data-mode="opinion" title="Another model reviews the same commit and adds what it finds to this page">Second opinion</button></span>`);
   } else if (pr.canGenerate) {
-    parts.push(`<button data-generate="${esc(pr.key)}" data-mode="rebuild">Generate review</button>`);
+    parts.push(`<span class="group">${reviewerSelect("reviewer", pr, picked[pr.key] || reviewerChoices.default)}`
+      + `<button data-generate="${esc(pr.key)}" data-mode="rebuild">Generate review</button></span>`);
   }
   if (flashes[pr.key]) parts.push(`<span class="flash">${esc(flashes[pr.key])}</span>`);
   return parts.join("");
@@ -117,6 +154,8 @@ function row(pr) {
   if (pr.approvals) status.push(`${pr.approvals} approved`);
   if (pr.changesRequested) status.push(`<span class="ci-failing">changes requested</span>`);
   if (pr.youReviewed) status.push("you reviewed before");
+  if (pr.reviewer) status.push(`reviewed by ${esc(labelOf(pr.reviewer))}`);
+  if ((pr.opinions || []).length) status.push(`+ ${pr.opinions.map(o => esc(labelOf(o.reviewer))).join(", ")}`);
   return `<div class="row ${pr.done ? "muted-row" : ""}">
     <div class="main">
       <div class="title"><a href="${esc(pr.url)}" target="_blank" rel="noopener">${esc(pr.title)}</a></div>
@@ -128,6 +167,7 @@ function row(pr) {
         ${status.join(" · ")}
         ${pr.isDraft ? '<span class="chip">draft</span>' : ""}
       </div>
+      ${pr.generating ? `<div class="run">${runningLine(pr)}</div>` : ""}
     </div>
     <div class="actions">
       ${reviewActions(pr)}
@@ -209,6 +249,7 @@ async function load() {
     const body = await res.json();
     if (!res.ok) throw new Error(body.error);
     accountsData = body.accounts || [];
+    reviewerChoices = body.reviewers || reviewerChoices;
     prs = accountsData.flatMap(a => a.prs);
     mine = accountsData.flatMap(a => a.mine);
     document.getElementById("status").textContent = `updated ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
@@ -250,7 +291,8 @@ async function generate(pr, button) {
     const res = await fetch("/api/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-PR-Review": "1" },
-      body: JSON.stringify({ key: pr.key, mode: button.dataset.mode }),
+      body: JSON.stringify({ key: pr.key, mode: button.dataset.mode,
+        reviewer: button.dataset.mode === "opinion" ? (pickedOpinion[pr.key] || opinionDefault(pr)) : (picked[pr.key] || reviewerChoices.default) }),
     });
     const body = await res.json();
     if (!res.ok) throw new Error(body.error);
@@ -276,6 +318,11 @@ document.addEventListener("click", async event => {
       console.error(error);
     }
   }
+});
+document.addEventListener("change", event => {
+  const select = event.target;
+  if (select.dataset.reviewer) picked[select.dataset.reviewer] = select.value;
+  if (select.dataset.opinion) pickedOpinion[select.dataset.opinion] = select.value;
 });
 setInterval(() => { if (prs.some(p => p.generating)) load(); }, GEN_POLL_MS);
 document.addEventListener("toggle", event => {

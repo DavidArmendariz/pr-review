@@ -14,15 +14,17 @@ findings instead of a raw diff, and you stay in control of what reaches GitHub.
 
 ## How it works
 
-1. **Collect.** The skill runs Claude Code's `/code-review` on the PR and pulls the existing
-   BugBot and human review threads with `gh`.
+1. **Collect.** The skill reviews the PR (Claude Code's `/code-review`, or its own review
+   pass when Cursor or Codex runs it) and pulls the existing BugBot and human review threads
+   with `gh`.
 2. **Explain.** It writes the background, the key terms, what the PR changes and a
    before/after architecture diagram, all grounded in `path:line` links.
 3. **Verify and sort.** Each finding is checked against the code (and, where possible, in a
    dev environment), then grouped by who raised it: BugBot, new findings, people, and
    dropped findings with the reason they were rejected.
-4. **Publish privately.** The result is a private Claude Artifact page. Nothing is posted to
-   GitHub unless you press **Post to PR** or submit the review box on that page.
+4. **Show it locally.** The result is a page the inbox serves on this machine, with a short
+   narrated video that walks through the change. Nothing is posted to GitHub unless you
+   press **Post to PR** or submit the review box on that page.
 5. **Follow up.** `update` re-checks the review against new commits, marking findings as
    fixed, changed or new, and the page syncs the GitHub threads it started.
 
@@ -33,9 +35,30 @@ Works across several GitHub accounts. Each repo belongs to one account, and that
 decides which GitHub login and which Claude Code profile (`claude` or `claude-personal`)
 reviews it, so work code is only ever reviewed and published under the work account.
 
+## Reviewers
+
+A review can be run by Claude Code, Cursor's agent (`cursor-agent`) or Codex (`codex`), each
+with any model the tool offers. Each inbox row has a dropdown for who runs Generate, Update
+and Rebuild, and a **Second opinion** dropdown and button: another reviewer checks the same
+commit and adds what it finds to the page, tagged with its name, without touching the first
+reviewer's cards. Settings (http://127.0.0.1:8765/settings) switches models on and off so the
+dropdowns stay short, sets the default (Cursor · Gemini 4 Neon High), and shows the skill.
+Claude runs are `claude --bg` sessions (`claude attach <id>`); Cursor and Codex runs are
+child processes of the inbox with a log link on the row. Cursor and Codex send the code they
+read to their own providers: check that's allowed for each repo.
+
+## Video
+
+Every build and update renders `reviews/<repo-name>-<n>.mp4` with `review_video.py`: the
+reviewer writes a 1600x900 scene and 4 to 8 captioned steps, the script screenshots each
+step in headless Chrome, speaks it with [Kyutai Pocket TTS](https://github.com/kyutai-labs/pocket-tts)
+(a pinned, checksummed release binary cached in `~/.cache/pocket-tts-bin`, run on this
+machine, so PR text never leaves it) and joins the clips with ffmpeg. `REVIEW_TTS=say` uses
+macOS `say` instead, `off` gives captions only. Needs Google Chrome and `brew install ffmpeg`.
+
 ## Setup
 
-Needs Claude Code, Python 3 (standard library only), and `gh` logged in to every GitHub
+Needs Claude Code (and optionally Cursor's agent and Codex), Python 3 (standard library only), and `gh` logged in to every GitHub
 account you'll list (`gh auth login`, once per account).
 
 1. Run `./setup.sh`. The first time, it creates `config.json` from `config.example.json` and
@@ -77,8 +100,9 @@ to change the tool itself.
 
 ## Layout
 
-- `server.py`, `index.html`: the inbox. `review_page.py`: serves review pages and answers
-  their buttons.
+- `server.py`, `index.html`, `settings.html`: the inbox and its settings. `review_page.py`:
+  serves review pages and answers their buttons. `reviewers.py`: the model catalog, settings
+  and how each tool is started.
 - `.agents/skills/custom-code-review/`: the skill (the cross-tool Agent Skills location), its
   scripts and `reference-page.html`, the
   template every review page starts from (a fictional example review, not a real PR).
@@ -86,4 +110,5 @@ to change the tool itself.
 - `config.json` (gitignored), `config.example.json`.
 - `reviews/` (gitignored): generated page sources, `index.json` (PR → page and reviewed
   commit), thread maps, each page's local data (`.db.json`).
-- `state/` (gitignored): inbox Done marks and running generations.
+- `state/` (gitignored): inbox Done marks, running generations, settings, model lists and
+  Cursor/Codex run logs.

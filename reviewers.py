@@ -1,0 +1,217 @@
+"""Who can run a review: Claude Code, Cursor's agent or Codex, each with a model, and which are switched on.
+
+A reviewer id is "<engine>:<model>", e.g. "cursor:gemini-4-neon-high". The catalog comes from each tool
+(cached a day in state/models-<engine>.json); state/settings.json holds the default and the enabled ids.
+
+launch() starts a background run of the skill inside the repo checkout and returns what the inbox
+records about it: Claude runs go through `claude --bg` (follow with `claude attach <id>`); Cursor and
+Codex runs are child processes whose output goes to state/runs/<id>.log.
+"""
+
+import json
+import os
+import re
+import secrets
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+STATE_DIR = HERE / "state"
+RUNS_DIR = STATE_DIR / "runs"
+SETTINGS_FILE = STATE_DIR / "settings.json"
+SKILL_DIR = HERE / ".agents" / "skills" / "custom-code-review"
+CATALOG_TTL = 24 * 3600
+LOCK = threading.Lock()
+BG_ID_RE = re.compile(r"backgrounded · ([0-9a-f]+)")
+MODEL_RE = re.compile(r"^[A-Za-z0-9_.:\-\[\]=, ]{1,80}$")
+
+ENGINES = {
+    "cursor": "Cursor",
+    "claude": "Claude Code",
+    "codex": "Codex",
+}
+CLAUDE_MODELS = [
+    {"model": "opus", "label": "Opus"},
+    {"model": "sonnet", "label": "Sonnet"},
+    {"model": "fable", "label": "Fable"},
+    {"model": "haiku", "label": "Haiku"},
+]
+DEFAULT_SETTINGS = {
+    "default": "cursor:gemini-4-neon-high",
+    "enabled": ["cursor:gemini-4-neon-high", "claude:opus", "codex:gpt-6-luna"],
+}
+CURSOR_LINE_RE = re.compile(r"^(\S+) - (.+)$")
+PROCESSES = {}
+
+
+class ReviewerError(Exception):
+    pass
+
+
+def split(reviewer_id):
+    engine, _, model = str(reviewer_id).partition(":")
+    if engine not in ENGINES or not model or not MODEL_RE.match(model):
+        raise ReviewerError(f"unknown reviewer {reviewer_id!r}")
+    return engine, model
+
+
+def cached(engine, fetch):
+    path = STATE_DIR / f"models-{engine}.json"
+    try:
+        if time.time() - path.stat().st_mtime < CATALOG_TTL:
+            return json.loads(path.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        pass
+    try:
+        models = fetch()
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError, ValueError) as error:
+        print(f"[pr-review] couldn't list {engine} models: {error}")
+        return json.loads(path.read_text()) if path.exists() else []
+    STATE_DIR.mkdir(exist_ok=True)
+    path.write_text(json.dumps(models, indent=1))
+    return models
+
+
+def cursor_models():
+    out = subprocess.run(["cursor-agent", "--list-models"], capture_output=True, text=True, timeout=60, check=True).stdout
+    models = []
+    for line in out.splitlines():
+        match = CURSOR_LINE_RE.match(line.strip())
+        if match and match.group(1) != "auto":
+            models.append({"model": match.group(1), "label": match.group(2).replace("​", "").strip()})
+    if not models:
+        raise ValueError("cursor-agent listed no models")
+    return models
+
+
+def codex_models():
+    out = subprocess.run(["codex", "debug", "models"], capture_output=True, text=True, timeout=60, check=True).stdout
+    data = json.loads(out)
+    entries = data.get("models", []) if isinstance(data, dict) else data
+    return [{"model": m["slug"], "label": m.get("display_name") or m["slug"]}
+            for m in entries if isinstance(m, dict) and m.get("slug") and m.get("visibility") == "list"]
+
+
+def catalog():
+    """Every reviewer the installed tools offer: [{id, engine, engine_label, model, label}]."""
+    sources = {"cursor": lambda: cached("cursor", cursor_models), "claude": lambda: CLAUDE_MODELS,
+               "codex": lambda: cached("codex", codex_models)}
+    entries = []
+    for engine, models in sources.items():
+        for item in models():
+            entries.append({"id": f"{engine}:{item['model']}", "engine": engine, "engine_label": ENGINES[engine],
+                            "model": item["model"], "label": f"{ENGINES[engine]} · {item['label']}"})
+    return entries
+
+
+def load_settings():
+    try:
+        saved = json.loads(SETTINGS_FILE.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        saved = {}
+    settings = {**DEFAULT_SETTINGS, **saved}
+    if settings["default"] not in settings["enabled"]:
+        settings["enabled"] = [settings["default"], *settings["enabled"]]
+    return settings
+
+
+def save_settings(default, enabled):
+    known = {entry["id"] for entry in catalog()}
+    enabled = [reviewer for reviewer in dict.fromkeys(enabled) if reviewer in known]
+    if default not in known:
+        raise ReviewerError(f"unknown reviewer {default!r}")
+    if default not in enabled:
+        enabled.insert(0, default)
+    with LOCK:
+        STATE_DIR.mkdir(exist_ok=True)
+        SETTINGS_FILE.write_text(json.dumps({"default": default, "enabled": enabled}, indent=1))
+    return load_settings()
+
+
+def label_for(reviewer_id):
+    entry = next((e for e in catalog() if e["id"] == reviewer_id), None)
+    if entry:
+        return entry["label"]
+    engine, model = split(reviewer_id)
+    return f"{ENGINES[engine]} · {model}"
+
+
+def choices():
+    """The enabled reviewers with labels, the default first."""
+    settings = load_settings()
+    labels = {entry["id"]: entry["label"] for entry in catalog()}
+    ordered = [settings["default"], *[r for r in settings["enabled"] if r != settings["default"]]]
+    return {"default": settings["default"],
+            "enabled": [{"id": r, "label": labels.get(r, r)} for r in ordered if r in labels or r == settings["default"]]}
+
+
+def prompt_for(engine, mode_args, reviewer_id, pr_url):
+    arguments = f"{mode_args} reviewer={reviewer_id} {pr_url}".strip()
+    if engine == "claude":
+        return f"/custom-code-review {arguments}"
+    return (f"Run my custom-code-review skill. First read {SKILL_DIR}/SKILL.md in full; its <skill dir> is "
+            f"{SKILL_DIR}. Then follow it exactly with these arguments: {arguments}\n"
+            f"You are {label_for(reviewer_id)}, running unattended from my review inbox, not in Claude Code: "
+            f"follow the skill's notes for Cursor and Codex, never ask questions, and finish the whole run.")
+
+
+def launch(reviewer_id, mode_args, pr_url, label, cwd, claude_env):
+    """Starts a background run. Returns {"engine", "model", "reviewer", "id", "pid"?, "log"?}."""
+    engine, model = split(reviewer_id)
+    prompt = prompt_for(engine, mode_args, reviewer_id, pr_url)
+    if engine == "claude":
+        env = {**claude_env, "PR_REVIEW_ENGINE": "claude"}
+        result = subprocess.run(["claude", "--bg", "-n", label, "--model", model, prompt],
+                                capture_output=True, text=True, timeout=60, cwd=cwd, env=env)
+        match = BG_ID_RE.search(result.stdout)
+        if not match:
+            raise ReviewerError(f"claude did not start: {(result.stdout + result.stderr).strip()[:300]}")
+        return {"engine": engine, "model": model, "reviewer": reviewer_id, "id": match.group(1)}
+    reviews = str(HERE / "reviews")
+    if engine == "cursor":
+        args = ["cursor-agent", "-p", "--force", "--trust", "--output-format", "text", "--model", model,
+                "--workspace", cwd, "--add-dir", reviews, "--add-dir", str(HERE), prompt]
+    else:
+        args = ["codex", "exec", "-m", model, "-s", "workspace-write", "--add-dir", reviews, "--add-dir", str(HERE),
+                "-c", "sandbox_workspace_write.network_access=true", "--skip-git-repo-check", "-C", cwd, prompt]
+    run_id = f"{engine}-{secrets.token_hex(4)}"
+    RUNS_DIR.mkdir(parents=True, exist_ok=True)
+    log = RUNS_DIR / f"{run_id}.log"
+    env = {**os.environ, "PR_REVIEW_ENGINE": engine}
+    with open(log, "w") as out:
+        out.write(f"$ {engine} {model} · {label}\n\n")
+        out.flush()
+        try:
+            process = subprocess.Popen(args, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT,
+                                       stdin=subprocess.DEVNULL, start_new_session=True)
+        except OSError as error:
+            raise ReviewerError(f"{engine} did not start: {error}") from error
+    PROCESSES[process.pid] = process
+    return {"engine": engine, "model": model, "reviewer": reviewer_id, "id": run_id, "pid": process.pid,
+            "log": log.name}
+
+
+def alive(pid):
+    """Whether a run's process is still going; reaps it when the inbox started it."""
+    process = PROCESSES.get(pid)
+    if process is not None:
+        if process.poll() is None:
+            return True
+        PROCESSES.pop(pid, None)
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def log_path(name):
+    if not re.fullmatch(r"(cursor|codex)-[0-9a-f]{8}\.log", name or ""):
+        return None
+    path = RUNS_DIR / name
+    return path if path.is_file() else None
