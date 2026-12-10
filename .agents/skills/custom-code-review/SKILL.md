@@ -520,8 +520,9 @@ commit. Never delete a card.
    page's own `const REVIEW = {…};` object, so pages built before a template fix get it
    (`node --check` the result). If the template's script uses CSS classes the page lacks,
    copy those rules too.
-   If `NEW == OLD`: save the refreshed page, run a thread sync, set the entry's `checked_at` (see "File and URL"), say "no new commits", and
-   stop.
+   If `NEW == OLD`: save the refreshed page, and if `<reviews_dir>/<repo-name>-<n>.mp4` doesn't
+   exist yet, make the video now (step 6b) from the page as it stands. Then run a thread
+   sync, set the entry's `checked_at` (see "File and URL"), say "no new commits", and stop.
 2. **Start /code-review** on the PR (same level as before, default medium) in the
    background, as in step 1. While it runs:
 3. **Re-check every existing card** that isn't already fixed, against `NEW` (read the code

@@ -413,6 +413,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, (HERE / "settings.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/api/settings":
             return self.send(200, {"catalog": reviewers.catalog(), "settings": reviewers.load_settings()})
+        if path == "/api/reviewers":
+            return self.send(200, self.reviewers_for(parse_qs(urlparse(self.path).query).get("key", [""])[0]))
         if path == "/api/skill":
             return self.send(200, (reviewers.SKILL_DIR / "SKILL.md").read_bytes(), "text/plain; charset=utf-8")
         if path.startswith("/runs/"):
@@ -475,6 +477,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(chunk)
                 left -= len(chunk)
         return None
+
+    def reviewers_for(self, key):
+        """What a review page's tools bar needs: who can review, who already did, and any run going."""
+        reviews = read_json(REVIEWS_INDEX)
+        entry = review_entry(reviews, key)
+        return {**reviewers.choices(), "reviewer": entry.get("reviewer"), "opinions": entry.get("opinions", []),
+                "generating": generating_state(reviews).get(key)}
 
     def save_settings(self, body):
         enabled = body.get("enabled")

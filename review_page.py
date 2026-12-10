@@ -163,9 +163,105 @@ def meta(name):
     return repo.group(1), int(number.group(1))
 
 
+TOOLS = r"""
+<div id="inbox-tools" hidden>
+  <style>
+    #inbox-tools { position: fixed; right: 18px; bottom: 18px; z-index: 50; display: flex; gap: 6px; align-items: center;
+      padding: 8px 10px; border-radius: 10px; background: rgba(24, 28, 27, .94); border: 1px solid #343b38;
+      font: 13px -apple-system, "Segoe UI", sans-serif; color: #dfe5e2; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
+    #inbox-tools select, #inbox-tools button { font: inherit; font-size: 12.5px; border-radius: 6px; border: 1px solid #3d4642;
+      background: #1d2220; color: #dfe5e2; padding: 3px 8px; }
+    #inbox-tools button { cursor: pointer; }
+    #inbox-tools button:hover { border-color: #62c29f; }
+    #inbox-tools button:disabled { opacity: .5; cursor: default; }
+    #inbox-tools .state { color: #e0a84a; }
+    #inbox-tools a { color: #6fc2a6; }
+  </style>
+  <span class="state"></span>
+  <select title="Who gives the second opinion"></select>
+  <button data-mode="opinion" title="Another model reviews this commit and adds what it finds to this page">Second opinion</button>
+  <button data-mode="rebuild" title="Build this page again from scratch">Rebuild</button>
+</div>
+<script>
+(function () {
+  const KEY = __KEY__;
+  const box = document.getElementById("inbox-tools");
+  const state = box.querySelector(".state");
+  const select = box.querySelector("select");
+  const REBUILD_WARNING = "Rebuild replaces this page's content with a fresh review.\n\n" +
+    "Kept: the page link, your ignores, the GitHub threads it follows.\n" +
+    "Lost: fixed/changed history, Go deeper explanations and corrections, edited Post to PR drafts.\n\nRebuild anyway?";
+  const VERBS = { update: "Updating", rebuild: "Rebuilding", requests: "Going deeper", opinion: "Second opinion" };
+  let wasRunning = false;
+  let timer = null;
+
+  function show(info) {
+    const run = info.generating;
+    box.hidden = false;
+    box.querySelectorAll("button, select").forEach(el => { el.hidden = !!run; });
+    if (run) {
+      const mins = Math.max(0, Math.round((Date.now() - new Date(run.started)) / 60000));
+      const follow = run.log ? ` · <a href="/runs/${run.log}" target="_blank" rel="noopener">log</a>` : "";
+      state.innerHTML = `${VERBS[run.mode] || "Working"}… ${mins}m · ${run.label || ""}${follow}`;
+    } else if (wasRunning) {
+      state.innerHTML = 'Finished · <a href="">reload</a>';
+    } else {
+      state.textContent = "";
+    }
+    wasRunning = wasRunning || !!run;
+    if (!select.options.length) {
+      const taken = new Set([info.reviewer, ...(info.opinions || []).map(o => o.reviewer)]);
+      const pick = (info.enabled.find(r => !taken.has(r.id)) || info.enabled[0] || {}).id;
+      select.innerHTML = info.enabled.map(r => `<option value="${r.id}" ${r.id === pick ? "selected" : ""}>${r.label}</option>`).join("");
+    }
+    clearTimeout(timer);
+    if (run) timer = setTimeout(refresh, 30000);
+  }
+
+  async function refresh() {
+    try {
+      const res = await fetch("/api/reviewers?key=" + encodeURIComponent(KEY));
+      if (res.ok) show(await res.json());
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  box.addEventListener("click", async event => {
+    const button = event.target.closest("button[data-mode]");
+    if (!button) return;
+    const mode = button.dataset.mode;
+    if (mode === "rebuild" && !window.confirm(REBUILD_WARNING)) return;
+    button.disabled = true;
+    try {
+      const res = await fetch("/api/generate", { method: "POST", headers: { "Content-Type": "application/json", "X-PR-Review": "1" },
+        body: JSON.stringify({ key: KEY, mode, reviewer: mode === "opinion" ? select.value : undefined }) });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error);
+    } catch (error) {
+      console.error(error);
+      state.textContent = error.message;
+    }
+    button.disabled = false;
+    refresh();
+  });
+  if (/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) refresh();
+})();
+</script>
+"""
+
+
 def render(name):
     html = source(name).read_text()
     shim = SHIM.replace("__NAME__", json.dumps(name))
+    try:
+        page = meta(name)
+    except UnknownPageError:
+        page = None
+    if page:
+        tools = TOOLS.replace("__KEY__", json.dumps(f"{page[0]}#{page[1]}").replace("<", "\\u003c"))
+        end = html.lower().rfind("</body>")
+        html = html[:end] + tools + html[end:] if end >= 0 else html + tools
     if html.lstrip()[:9].lower() == "<!doctype":
         head = re.search(r"<head[^>]*>", html, re.I)
         cut = head.end() if head else 0

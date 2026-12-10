@@ -53,7 +53,7 @@
   .actions { display: flex; gap: 6px; flex-shrink: 1; max-width: 62%; }
   .group { display: inline-flex; gap: 4px; align-items: center; }
   select { font: inherit; font-size: 12.5px; border: 1px solid var(--border); background: var(--card); color: var(--text);
-    border-radius: 6px; padding: 3px 6px; max-width: 250px; }
+    border-radius: 6px; padding: 3px 6px; max-width: 170px; }
   .gen a { color: var(--accent); }
   .run { margin-top: 4px; }
   .run .gen { white-space: normal; }
@@ -96,20 +96,13 @@ const GEN_POLL_MS = 30 * 1000;
 const flashes = {};
 let reviewerChoices = { default: null, enabled: [] };
 const picked = {};
-const pickedOpinion = {};
 const VERBS = { update: "Updating review", requests: "Going deeper", opinion: "Getting a second opinion" };
 const labelOf = id => (reviewerChoices.enabled.find(r => r.id === id) || {}).label || id;
 
 function reviewerSelect(kind, pr, selected) {
   const options = reviewerChoices.enabled.map(r =>
-    `<option value="${esc(r.id)}" ${r.id === selected ? "selected" : ""}>${esc(r.label)}${r.id === reviewerChoices.default ? " (default)" : ""}</option>`).join("");
-  return `<select data-${kind}="${esc(pr.key)}" title="${kind === "opinion" ? "Who gives the second opinion" : "Who runs the review"}">${options}</select>`;
-}
-
-function opinionDefault(pr) {
-  const ids = reviewerChoices.enabled.map(r => r.id);
-  const taken = new Set([pr.reviewer, ...(pr.opinions || []).map(o => o.reviewer)]);
-  return ids.find(id => !taken.has(id)) || ids.find(id => id !== pr.reviewer) || ids[0];
+    `<option value="${esc(r.id)}" ${r.id === selected ? "selected" : ""}>${esc(r.label.split(" · ").pop())}</option>`).join("");
+  return `<select data-${kind}="${esc(pr.key)}" title="Who runs the review">${options}</select>`;
 }
 
 function runningLine(pr) {
@@ -135,10 +128,7 @@ function reviewActions(pr) {
   } else if (pr.canGenerate && pr.reviewUrl) {
     const primary = pr.commitsSinceReview > 0 ? ' class="primary"' : "";
     parts.push(`<span class="group">${reviewerSelect("reviewer", pr, picked[pr.key] || reviewerChoices.default)}`
-      + `<button${primary} data-generate="${esc(pr.key)}" data-mode="update" title="Re-check each finding against the new code and look for new problems">Update review</button>`
-      + `<button data-generate="${esc(pr.key)}" data-mode="rebuild" title="Build the page again from scratch">Rebuild</button></span>`);
-    parts.push(`<span class="group">${reviewerSelect("opinion", pr, pickedOpinion[pr.key] || opinionDefault(pr))}`
-      + `<button data-generate="${esc(pr.key)}" data-mode="opinion" title="Another model reviews the same commit and adds what it finds to this page">Second opinion</button></span>`);
+      + `<button${primary} data-generate="${esc(pr.key)}" data-mode="update" title="Re-check each finding against the new code and look for new problems">Update review</button></span>`);
   } else if (pr.canGenerate) {
     parts.push(`<span class="group">${reviewerSelect("reviewer", pr, picked[pr.key] || reviewerChoices.default)}`
       + `<button data-generate="${esc(pr.key)}" data-mode="rebuild">Generate review</button></span>`);
@@ -155,7 +145,6 @@ function row(pr) {
   if (pr.changesRequested) status.push(`<span class="ci-failing">changes requested</span>`);
   if (pr.youReviewed) status.push("you reviewed before");
   if (pr.reviewer) status.push(`reviewed by ${esc(labelOf(pr.reviewer))}`);
-  if ((pr.opinions || []).length) status.push(`+ ${pr.opinions.map(o => esc(labelOf(o.reviewer))).join(", ")}`);
   return `<div class="row ${pr.done ? "muted-row" : ""}">
     <div class="main">
       <div class="title"><a href="${esc(pr.url)}" target="_blank" rel="noopener">${esc(pr.title)}</a></div>
@@ -292,7 +281,7 @@ async function generate(pr, button) {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-PR-Review": "1" },
       body: JSON.stringify({ key: pr.key, mode: button.dataset.mode,
-        reviewer: button.dataset.mode === "opinion" ? (pickedOpinion[pr.key] || opinionDefault(pr)) : (picked[pr.key] || reviewerChoices.default) }),
+        reviewer: picked[pr.key] || reviewerChoices.default }),
     });
     const body = await res.json();
     if (!res.ok) throw new Error(body.error);
@@ -322,7 +311,6 @@ document.addEventListener("click", async event => {
 document.addEventListener("change", event => {
   const select = event.target;
   if (select.dataset.reviewer) picked[select.dataset.reviewer] = select.value;
-  if (select.dataset.opinion) pickedOpinion[select.dataset.opinion] = select.value;
 });
 setInterval(() => { if (prs.some(p => p.generating)) load(); }, GEN_POLL_MS);
 document.addEventListener("toggle", event => {
