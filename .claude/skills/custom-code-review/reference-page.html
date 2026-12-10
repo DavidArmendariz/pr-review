@@ -571,9 +571,12 @@ const REVIEW = {
   me: "your-github-login",
   bugbot: ["cursor", "cursor[bot]"],
 };
-// Every press is saved as requests/<id> in the page db; the session that handles it writes
-// acks/<id>: "working", then "done" or "failed". A session watching the page is woken too.
-// Without one, the request waits for the inbox's Process page requests.
+// The buttons that reach GitHub or Claude work on the copy the review inbox serves, where
+// window.claude is the inbox. The claude.ai copy has nothing listening, so they're off there.
+const LOCAL = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+const INBOX_ONLY = "Open this review from the inbox (Review page) to use this button.";
+// Every press is saved as requests/<id>; the inbox answers with acks/<id>: "working", then
+// "done" or "failed".
 const Acks = (function () {
   const PICKUP_MS = 120000;
   const GRACE_MS = 5000;
@@ -585,7 +588,7 @@ const Acks = (function () {
   let dbPromise = null;
   function db() {
     if (!dbPromise) {
-      dbPromise = window.claude && window.claude.use
+      dbPromise = LOCAL && window.claude && window.claude.use
         ? window.claude.use("db").catch(error => { console.error(error); return null; })
         : Promise.resolve(null);
     }
@@ -683,8 +686,8 @@ const Acks = (function () {
     el.append(" ", link);
   }
 
-  const QUEUED = "Queued. Press Process page requests for this PR in the inbox to run it.";
-  const UNANSWERED = "No Claude session answered within 2 minutes. It's still queued: press Process page requests for this PR in the inbox.";
+  const QUEUED = "Queued. The inbox is picking it up…";
+  const UNANSWERED = "The inbox didn't answer within 2 minutes. Check that it's running, then reload this page.";
   const queuedText = woke => (woke ? UNANSWERED : QUEUED);
   return { send, follow, pending, available, show, queuedText };
 })();
@@ -724,9 +727,9 @@ const Acks = (function () {
   function followPost(box, btn) {
     const status = box.querySelector(".post-status");
     btn.disabled = true;
-    Acks.show(status, "Sent. Waiting for Claude to pick it up…");
+    Acks.show(status, "Sent. Waiting for the inbox…");
     Acks.follow(ackKey(box), {
-      working() { Acks.show(status, "Claude picked it up and is posting it…"); },
+      working() { Acks.show(status, "Posting it…"); },
       done(ack) {
         store.set(sentKey(box), ack.url || "1");
         btn.textContent = "Posted";
@@ -734,7 +737,7 @@ const Acks = (function () {
       },
       failed(ack) {
         btn.disabled = false;
-        Acks.show(status, "Not posted: " + (ack.error || "Claude couldn't post it") + ".", "err");
+        Acks.show(status, "Not posted: " + (ack.error || "it couldn't be posted") + ".", "err");
       },
       queued(woke) { Acks.show(status, Acks.queuedText(woke), woke ? "err" : ""); },
     });
@@ -787,7 +790,7 @@ const Acks = (function () {
     boxes.forEach(box => {
       if (store.get(sentKey(box)) || Acks.pending(ackKey(box))) return;
       box.querySelector('[data-act="post"]').disabled = true;
-      setStatus(box, "Posting from this page isn't available here. Use Copy instead.");
+      setStatus(box, INBOX_ONLY + " Copy works here.");
     });
   });
   if (window.claude && window.claude.use) {
@@ -824,12 +827,12 @@ const Acks = (function () {
   function followAsk(card, btn, status) {
     btn.dataset.asked = "1";
     btn.disabled = true;
-    Acks.show(status, "Sent. Waiting for Claude to pick it up…");
+    Acks.show(status, "Sent. Waiting for the inbox…");
     Acks.follow(askKey(card), {
-      working() { Acks.show(status, "Claude is checking this finding. The card updates when it's done."); },
+      working() { Acks.show(status, "A Claude session is checking this finding. It takes a few minutes."); },
       done() {
         btn.textContent = "Asked";
-        Acks.show(status, "Answered: the card's Technical detail is updated.", "ok");
+        Acks.show(status, "Answered: reload this page to see the card's updated Technical detail.", "ok");
       },
       failed(ack) {
         delete btn.dataset.asked;
@@ -863,7 +866,7 @@ const Acks = (function () {
     sendButtons.forEach(b => {
       if (b.dataset.asked) return;
       b.disabled = true;
-      b.title = "Not available in this view. Use Copy prompt instead.";
+      b.title = INBOX_ONLY + " Copy prompt works here.";
     });
   });
   if (window.claude && window.claude.use) {
@@ -944,17 +947,17 @@ const Acks = (function () {
     const ok = await Acks.available();
     if (waiting) return;
     setDisabled(!ok);
-    if (!ok) setStatus("Submitting from this page isn't available here. Review on GitHub.");
+    if (!ok) setStatus(INBOX_ONLY);
     else if (!showSubmitted()) setStatus("");
   }
 
   function followReview(event) {
     waiting = true;
     setDisabled(true);
-    setStatus(LABELS[event] + ": sent. Waiting for Claude to pick it up…");
+    setStatus(LABELS[event] + ": sent. Waiting for the inbox…");
     const settle = () => { waiting = false; refresh(); };
     Acks.follow("review:" + event, {
-      working() { setStatus(LABELS[event] + ": Claude picked it up and is submitting it…"); },
+      working() { setStatus(LABELS[event] + ": submitting it…"); },
       done(ack) {
         store.set(sentKey, event);
         store.set(sentKey + ":url", ack.url || "");
@@ -962,7 +965,7 @@ const Acks = (function () {
       },
       failed(ack) {
         settle();
-        setStatus("Not submitted: " + (ack.error || "Claude couldn't submit it") + ".", "err");
+        setStatus("Not submitted: " + (ack.error || "it couldn't be submitted") + ".", "err");
       },
       queued(woke) { setStatus(LABELS[event] + ": " + Acks.queuedText(woke), woke ? "err" : ""); },
     });
@@ -1133,9 +1136,9 @@ const Acks = (function () {
 
   async function refreshSync() {
     let state = "off";
-    try { state = comments ? await comments.canSendToClaude() : "off"; } catch (e) { console.error(e); }
+    try { state = LOCAL && comments ? await comments.canSendToClaude() : "off"; } catch (e) { console.error(e); }
     syncBtn.disabled = state !== "available";
-    syncBtn.title = state === "available" ? "" : "Needs a Claude session watching this page";
+    syncBtn.title = state === "available" ? "" : INBOX_ONLY;
   }
 
   syncBtn.addEventListener("click", async () => {
@@ -1144,12 +1147,12 @@ const Acks = (function () {
     try {
       const anchor = await comments.anchorFor(syncBtn.parentElement);
       await comments.sendToClaude({ anchor, text: "Sync the GitHub review threads of PR " + PR.repo + "#" + PR.number + " into this page's threads collection." });
-      syncStatus.textContent = "Sync requested. Threads update here when Claude is done.";
+      syncStatus.textContent = "Synced with GitHub.";
     } catch (error) {
       console.error(error);
       const code = error && error.code;
       syncStatus.textContent = code === "claude_unavailable"
-        ? "No Claude session is listening right now, so threads can't sync."
+        ? "Nothing is listening right now, so threads can't sync."
         : "Sync not sent (" + (code || "error") + ").";
     } finally {
       refreshSync();

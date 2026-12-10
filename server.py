@@ -11,6 +11,9 @@ Per account: PRs waiting on your review, reviewed PRs still open ("Following"), 
 PRs with what needs you. Review pages come from reviews/index.json, which the skill writes;
 Generate / Update review start the skill with `claude --bg` under that account's Claude config,
 inside the repo checkout. "Done" marks and running generations live in state/.
+
+Review pages open from here (/review/<repo-name>-<n>), and their buttons are answered here:
+see review_page.py.
 """
 
 import datetime
@@ -23,11 +26,13 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / ".claude" / "skills" / "custom-code-review"))
+import page_db  # noqa: E402
 import review_config  # noqa: E402
+import review_page  # noqa: E402
 
 PORT = int(os.environ.get("PR_REVIEW_PORT", "8765"))
 STATE_DIR = HERE / "state"
@@ -41,6 +46,9 @@ GEN_STALE_AFTER = datetime.timedelta(hours=2)
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 BG_ID_RE = re.compile(r"backgrounded · ([0-9a-f]+)")
+PAGE_API_RE = re.compile(r"^/api/page/([A-Za-z0-9_.-]+)/(db|set|delete|message)$")
+PAGE_COLLECTIONS = ("requests", "threads", "ignored")
+DOC_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,120}$")
 
 SEARCH_FIELDS = "number,title,repository,author,url,updatedAt,createdAt,isDraft"
 VIEW_FIELDS = "headRefOid,additions,deletions,changedFiles,reviewDecision,statusCheckRollup,latestReviews"
@@ -172,7 +180,7 @@ def start_review(key, repo, number, mode):
     path = account.repos.get(repo)
     if not path or not Path(path).is_dir():
         raise RuntimeError(f"no local checkout configured for {repo} in the {account.name} account's repos")
-    label = {"update": "Update review", "requests": "Page requests"}.get(mode, "Review")
+    label = {"update": "Update review", "requests": "Go deeper"}.get(mode, "Review")
     # The inbox already asked before a rebuild, so the skill must not ask again in a background session.
     mode_args = "rebuild confirmed" if mode == "rebuild" else mode
     env = dict(os.environ)
@@ -197,6 +205,22 @@ def start_review(key, repo, number, mode):
                       "from_commit": review_entry(reviews, key).get("commit")}
         GEN_FILE.write_text(json.dumps(state, indent=1))
     return match.group(1)
+
+
+def local_review_url(repo, number):
+    name = page_db.name_for(repo, number)
+    return f"/review/{name}" if (review_config.REVIEWS_DIR / f"{name}.html").is_file() else None
+
+
+def start_requests_session(repo, number):
+    start_review(f"{repo}#{number}", repo, str(number), "requests")
+
+
+def session_running(repo, number):
+    return f"{repo}#{number}" in generating_state(read_json(REVIEWS_INDEX))
+
+
+BUTTONS = review_page.Buttons(start_requests_session, session_running)
 
 
 def followed_pr(account, key):
@@ -231,6 +255,7 @@ def pr_details(account, pr, done, reviews, generating):
         "youReviewed": any(r["author"].get("login") == account.login for r in latest),
         "done": done.get(key) == view["headRefOid"],
         "reviewUrl": entry.get("url"),
+        "localUrl": local_review_url(repo, pr["number"]),
         "reviewedCommit": entry.get("commit"),
         "commitsSinceReview": commits_since(account, repo, entry.get("commit"), view["headRefOid"]),
         "generating": generating.get(key),
@@ -368,23 +393,75 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def local_host(self):
+        """Another site can point its own domain at 127.0.0.1 to read this server; its Host header gives it away."""
+        return self.headers.get("Host", "") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
+
     def do_GET(self):
-        path = urlparse(self.path).path
+        url = urlparse(self.path)
+        path = url.path
+        if not self.local_host():
+            return self.send(404, {"error": "not found"})
         if path == "/":
             return self.send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/api/prs":
             return self.send(200, inbox())
+        page_api = PAGE_API_RE.match(path)
+        try:
+            if path.startswith("/review/"):
+                name = path[len("/review/"):]
+                body = review_page.render(name)
+                BUTTONS.opened(name)
+                return self.send(200, body, "text/html; charset=utf-8")
+            if page_api and page_api.group(2) == "db":
+                review_page.source(page_api.group(1))
+                since = parse_qs(url.query).get("since", [""])[0]
+                return self.send(200, review_page.wait_for_change(page_api.group(1), since))
+        except review_page.UnknownPageError:
+            pass
         self.send(404, {"error": "not found"})
+
+    def page_post(self, name, action, body):
+        try:
+            review_page.source(name)
+            if action == "message":
+                BUTTONS.message(name, str(body.get("text", "")))
+                return self.send(200, {"ok": True})
+            collection, doc_id = body.get("collection"), str(body.get("id", ""))
+            if collection not in PAGE_COLLECTIONS or not DOC_ID_RE.match(doc_id):
+                return self.send(400, {"error": "bad collection or id"})
+            if action == "delete":
+                if collection != "ignored":
+                    return self.send(400, {"error": "only ignores can be removed"})
+                page_db.delete_doc(name, collection, doc_id)
+            elif not isinstance(body.get("data"), dict):
+                return self.send(400, {"error": "bad data"})
+            else:
+                known = doc_id in page_db.load(name)["collections"].get(collection, {})
+                page_db.set_doc(name, collection, doc_id, body["data"])
+                if collection == "requests" and not known:
+                    BUTTONS.pressed(name, doc_id, body["data"])
+            self.send(200, review_page.snapshot(name))
+        except review_page.UnknownPageError:
+            self.send(404, {"error": "not found"})
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            self.send(502, {"error": str(error)})
 
     def do_POST(self):
         path = urlparse(self.path).path
-        # Custom header forces a CORS preflight, so other sites can't write here or start sessions.
-        if path not in ("/api/done", "/api/generate") or self.headers.get("X-PR-Review") != "1":
+        page_api = PAGE_API_RE.match(path)
+        allowed = path in ("/api/done", "/api/generate") or (page_api and page_api.group(2) != "db")
+        # Custom header forces a CORS preflight, so other sites can't write here, post to GitHub or start sessions.
+        if not allowed or not self.local_host() or self.headers.get("X-PR-Review") != "1":
             return self.send(404, {"error": "not found"})
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
         except json.JSONDecodeError:
             return self.send(400, {"error": "bad json"})
+        if not isinstance(body, dict):
+            return self.send(400, {"error": "bad json"})
+        if page_api:
+            return self.page_post(page_api.group(1), page_api.group(2), body)
         repo, _, number = str(body.get("key", "")).partition("#")
         if path == "/api/generate":
             return self.generate(body.get("key", ""), repo, number, body.get("mode"))
@@ -414,4 +491,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     print(f"PR review inbox on http://127.0.0.1:{PORT} (settings: {review_config.config_path()})")
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    BUTTONS.start()
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    server.daemon_threads = True
+    server.serve_forever()

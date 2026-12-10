@@ -30,7 +30,7 @@ build of a PR with no page never asks.
 GitHub on your own, never pass `--comment` or `--fix` to /code-review, and don't write draft
 replies in chat unless I ask. The one way something reaches the PR is the "Post to PR" box
 on the review page (step 7): I press Post to PR, or Approve / Request changes / Comment in
-the review box, and you submit exactly the text I sent.
+the review box, and the review inbox submits exactly the text I sent.
 
 ## Files
 
@@ -49,12 +49,17 @@ In this skill's folder:
 - `sync_threads.py`: followed GitHub review threads, as db docs for the page.
 - `submit_review.py`: submits my Approve / Request changes / Comment from the review box
   (step 7), only while the PR head still equals the reviewed commit.
+- `post_comment.py`: posts one Post to PR box as a review thread (range, then line, then
+  file-level).
+- `page_db.py`: the page's local data (button presses and their outcomes, followed
+  threads, ignores); sessions read and write it through its CLI.
 - `reference-page.html`: the complete working review page used as the template.
 The scripts pick the account's GitHub login by themselves.
 
 Written per review, in `<reviews_dir>/`:
 - `<repo-name>-<n>.html`: the page source; `<repo-name>-<n>.threads.json`: which GitHub
-  thread shows under which card; `index.json`: PR → page URL and reviewed commit (the review inbox at
+  thread shows under which card; `<repo-name>-<n>.db.json`: the page's local data
+  (`page_db.py`); `index.json`: PR → page URL and reviewed commit (the review inbox at
   `server.py` in the pr-review folder reads it to link "Review page" and keep reviewed PRs under
   "Following").
 
@@ -183,7 +188,7 @@ complete working review page (a fictional example PR), never from scratch or mem
    does, the diagram, every finding card, Dropped, the verdict and the review box text,
    keeping the markup patterns described below (class names and `data-*` attributes the
    scripts read).
-5. Publish with `capabilities: {comments: {}, db: {}}`.
+5. Publish it (the claude.ai copy is a read-only backup; no `capabilities`).
 When you improve the page's look or behaviour on a real review, port only the improved
 `<style>`, scripts and markup patterns back into `reference-page.html`, keeping its
 fictional example content. Never copy a real review over it: this repo is public, and
@@ -274,15 +279,14 @@ the reference page must not contain any real repo, PR, person, ticket, code or l
    their severity pill so a High BugBot finding still stands out. They open again when a
    person (not a bot, not me) replies after the last comment, and show "Resolved" once the
    thread is resolved.
-   **On a regeneration**, read the `ignored` collection first (`ArtifactData list`) and keep
+   **On a regeneration**, read the ignores first (`python3 <skill dir>/page_db.py list <repo> <n> ignored`) and keep
    the same slug for the same finding so its ignore carries over; leave ignored findings out
    of the verdict and the review box summary, and say so in the verdict ("2 findings you
    ignored aren't counted").
-   **Go deeper** sends a go-deeper prompt about that finding to the Claude session
-   watching the page (`comments.sendToClaude`, enabled only when `canSendToClaude()` is
-   `"available"`); the answer comes back in that comment thread and the card updates
-   (step 8). **Copy prompt** copies the same prompt for pasting into Claude Code when no
-   session is watching. Its script and the `.ask` CSS come with `reference-page.html` and read `REVIEW`. It
+   **Go deeper** sends a go-deeper prompt about that finding to the review inbox, which
+   starts a background session for it (step 8); the card updates when that session is
+   done. **Copy prompt** copies the same prompt for pasting into Claude Code. Its script
+   and the `.ask` CSS come with `reference-page.html` and read `REVIEW`. It
    reads each card's `h3`, `header .pill/.tag`, first `a.path` and the In plain words list.
    **Only cards in "New (from /code-review)"** also get a **Post to PR box** (step 7):
    a textarea prefilled with a comment ready for GitHub, plus Post to PR, Copy and a
@@ -310,14 +314,14 @@ and the In plain words bullets on the page too, not only the chat answer.
 
 ## 7. Post to PR box
 
-There is no GitHub connector, so the page can't post by itself. It sends the comment to
-a Claude session watching the page (artifact comment "Send to Claude"), and that session
-posts it with `gh`. Copy is the fallback that always works.
+I read the page on the copy the review inbox serves (`http://127.0.0.1:8765/review/<repo-name>-<n>`,
+the same file as `<reviews_dir>/<repo-name>-<n>.html`). There the buttons talk to the inbox,
+which posts with `gh` itself: no Claude session is involved in Post to PR, the review box
+or Sync. The claude.ai copy is a read-only backup: nothing listens to it, so the page
+switches those buttons off there. Copy is the fallback that always works.
 
-**Publishing:** pass `capabilities: {comments: {}, db: {}}` on publish (omit it on later
-redeploys to keep it). `comments` carries the Post/Review/Sync requests, `db` holds the
-followed GitHub threads. Load the `artifact-capabilities` skill and read its
-`comments.d.ts` if you change the script.
+**Publishing:** no `capabilities` are needed. Never rely on a session being woken by the
+page: only cloud sessions can be.
 
 **Draft text in each box:** written as I'd write it on GitHub: 2-6 sentences, what
 breaks and the suggested fix, inline code in backticks, no severity labels, no "AI"
@@ -346,11 +350,9 @@ script adds `start_line:` to the post request only when `data-start-line` is set
 </div>
 ~~~
 
-**Script:** comes with `reference-page.html` and reads `REVIEW`. It enables Post only when
-`comments.canSendToClaude()` is `"available"`, sends via `comments.sendToClaude` anchored
-at the box, shows a reason for every error code, and falls back to Copy. After a send it
-waits for the acknowledgement below and marks the box Posted only on `done`. The `.post*`
-CSS is in the same file.
+**Script:** comes with `reference-page.html` and reads `REVIEW`. It enables Post only on
+the inbox's copy, saves the press as a request, and marks the box Posted only when the
+inbox answers `done` (see "Page requests"). The `.post*` CSS is in the same file.
 
 **Review box** (one per page, under the verdict):
 
@@ -378,74 +380,33 @@ findings as a short numbered list, each with its fix; mergeable with nits → on
 approving plus the nits; mergeable → empty or one line. Copy the second `<script>` IIFE
 and the `.review-box` CSS from `reference-page.html` (it reads `REVIEW`).
 
-**Page requests live in the page db.** Every Post to PR, review-box or Go deeper press
-writes `requests/<id>` in the page db (`{key, text, created_at}`; `text` is the request,
-in the formats below). It also wakes a Claude session watching the page when there is one,
-with a comment whose first line is `request: <id>`. Local sessions usually can't be woken,
-so most requests wait for the inbox's **Process page requests** (`requests` mode below).
-The page shows a press as done only through `acks/<id>`, so for every request you handle:
-1. **First write**, before any other work: `acks/<id>` = `{"state": "working", "at":
-   "<ISO time>"}` (ArtifactData `set`, or the `db_write` tool; whichever this session has).
-2. **Last write**: update that doc (pin the version the first write returned) to
-   `{"state": "done", "url": "<GitHub URL, if any>"}`, or `{"state": "failed", "error":
-   "<one short line>"}` when nothing reached GitHub. Never write `done` unless the post,
-   review or card update actually happened.
-3. If it came as a comment, reply in its thread with the result and resolve it.
+**Page requests.** Every Post to PR, review-box or Go deeper press saves
+`requests/<id>` (`{key, text, created_at}`) in the page's local data, and the page shows
+the press as done only through `acks/<id>` (`working`, then `done` with a URL or `failed`
+with a one-line error). The inbox (`review_page.py` in the pr-review folder) answers them:
+- **Post to PR:** `post_comment.py`, always a review thread, never a general PR comment:
+  the line range, else the single line, else a file-level thread when the line isn't in
+  the diff. It then adds `"<first comment id>": "<textarea id>"` to the map file and syncs
+  the threads.
+- **Review box:** `submit_review.py`, which refuses when the PR head moved past the
+  reviewed commit, or when I'm the PR author.
+- **Go deeper:** the inbox writes `working` and starts a session in `requests` mode.
 
-**Never handle a request twice.** Skip any `id` whose ack is `done` or `failed`. A
-`working` ack older than 30 minutes means its session died: before redoing a post or a
-review, check GitHub for it (my comment with the same body on that path, or my review at
-that commit) and, if it's there, just write `done` with its URL.
-
-**`requests` mode** (the inbox's Process page requests, `/custom-code-review requests
-<PR>`): load the page `url` from `index.json`, list the `requests` and `acks` collections,
-and handle every request without a final ack, oldest first, by its `text`: a "Post this
-to GitHub PR …" request, a "Submit a GitHub review on PR …" request, or a "Go deeper on
-this finding …" request (step 8, without a comment thread). Then set the entry's
-`checked_at` (see "File and URL") so the inbox shows the run finished, and say in chat
-what each request became. No requests waiting: say so, set `checked_at`, stop.
-
-**When a "Post this to GitHub PR …" comment arrives** in this session from the page:
-1. It's my explicit request to post that exact text; no extra confirmation needed. Post
-   the text after `---` verbatim: no edits, no signature.
-2. **Always post as a review thread, never a general PR comment**, so replies can be
-   followed. Inline at the line:
-   `gh api repos/<repo>/pulls/<n>/comments -X POST -F body=@<file> -f commit_id=<commit> -f path=<path> -F line=<line> -f side=RIGHT`
-   When the request has a `start_line:`, post it as a range: add
-   `-F start_line=<start_line> -f start_side=RIGHT` (both ends must be in the same hunk).
-   If GitHub refuses the range, retry as a single line on `line` and say so.
-   If GitHub refuses the line ("could not be resolved": not in the diff), post a
-   **file-level thread** on the same file instead, same command with `-f subject_type=file`
-   and no `line`/`side`, and say so in the reply. Never fall back to `gh pr comment`.
-3. **Follow the thread:** add `"<first comment id>": "<textarea id>"` to
-   `<reviews_dir>/<repo-name>-<n>.threads.json` and run the thread sync (below) so
-   the page shows it under the box.
-4. Reply in the artifact comment thread (ArtifactComments tool) with the GitHub comment
-   URL, or the error if both failed, then resolve the thread. Nothing else, and no reply
-   before this one (no "On it"): the page must never look sent when nothing was.
-
-**When a "Submit a GitHub review on PR …" comment arrives:**
-1. Same authority: my explicit request, body verbatim.
-2. Don't reply in the comment thread yet (no "On it"): the first reply is the result.
-3. Submit with the skill's script, as its own Bash command: no `cd`, `export`, `&&` or
-   pipe around it, so the permission rule `setup.sh` adds lets it run in auto mode.
-   Pass the body with a heredoc (empty for an empty Approve):
-   ~~~bash
-   python3 <skill dir>/submit_review.py <repo> <n> <APPROVE|REQUEST_CHANGES|COMMENT> <commit> <<'REVIEW_BODY'
-   <body after --- verbatim>
-   REVIEW_BODY
-   ~~~
-   It checks the PR head still equals `<commit>` (exit 3: nothing submitted, reply that new
-   commits landed since the review and ask me to re-run or confirm), submits as the repo's
-   account, and prints the review URL. Never fall back to a bare `gh pr review`. If I'm the
-   PR author, GitHub refuses approve/request changes: reply with that.
-4. Reply in the artifact comment thread with the review URL, or the exact error, then
-   resolve the thread. If the permission check blocks the command, reply that nothing was
-   submitted and that `setup.sh` adds the rule that allows it.
+**`requests` mode** (`/custom-code-review requests <PR>`, started by the inbox):
+1. `python3 <skill dir>/page_db.py pending <repo> <n>` lists the requests with no final
+   ack, oldest first. Handle only those whose `text` starts "Go deeper on this finding":
+   the inbox owns the rest.
+2. For each: do step 8, then `python3 <skill dir>/page_db.py ack <repo> <n> <id> done`,
+   or `… ack <repo> <n> <id> failed <one short line>` when the card wasn't updated. Never
+   write `done` unless the card update was saved to the page file.
+3. Set the entry's `checked_at` (see "File and URL") so the inbox shows the run finished,
+   and say in chat what each request became. No requests waiting: say so, set
+   `checked_at`, stop.
 
 **GitHub threads on the page.** Every comment I post, and every existing BugBot or human
 thread on a finding, is followed: the page shows the GitHub thread (all replies, open or
-resolved) under its box or card, read live from the page's `threads` db collection.
+resolved) under its box or card, read live from the `threads` collection of the page's
+local data.
 Each thread panel opens with the code it's attached to, the way GitHub shows it: the file
 path and line, then the last lines of the diff hunk with +/− colouring, line numbers and the
 commented line marked. `sync_threads.py` stores this as `hunk` and `subject` (`line` or
@@ -462,24 +423,16 @@ commented line marked. `sync_threads.py` stores this as `hunk` and `subject` (`l
 - Map file `<reviews_dir>/<repo-name>-<n>.threads.json`: first comment id → box key.
   When building a page, add every existing thread you list under BugBot/people.
 
-**Thread sync** (after building the page, after each post, and when a "Sync the GitHub
-review threads of PR …" comment arrives):
-1. `python3 <skill dir>/sync_threads.py <repo> <n> <map file> <tmp dir>`
-   writes one JSON doc per followed thread (`c<first comment id>.json`).
-2. `ArtifactData list` the `threads` collection for current versions, then one
-   `ArtifactData batch` of `set` writes with `file_path` per doc, `if_version` on docs that
-   already exist (omit only for new ones).
-3. If a sync request came from the page, reply in its comment thread with what changed
-   (new replies, resolved threads) and resolve it.
+**Thread sync** (after building or updating the page): `python3 <skill dir>/page_db.py
+sync <repo> <n>`. The inbox runs the same sync when I open the page, press Sync, or post.
 
 ## 8. When I ask to go deeper on a finding
 
-The card already explains it simply, so a **Go deeper** press (an artifact comment
-starting "Go deeper on this finding from my /custom-code-review …"), a pasted Copy prompt, or
-any "explain this finding more" asks for the real mechanism. From the page, acknowledge it
-(`working`, see "Page requests live in the page db"), update the card, republish, then
-write `done`. When it came as a comment, also answer in that thread (under 4,000
-characters) and resolve it.
+The card already explains it simply, so a **Go deeper** press (a request starting "Go
+deeper on this finding from my /custom-code-review …", handled in `requests` mode), a
+pasted Copy prompt, or any "explain this finding more" asks for the real mechanism. Update
+the card in the page file, republish the claude.ai copy, and for a request write its
+`done` ack last.
 
 1. **Verify before explaining.** Read the code at the reviewed commit and on master, and
    test the claim when it can be tested (a probe in the project's dev environment as the
@@ -507,19 +460,16 @@ commit. Never delete a card.
 
 1. **Load the state.** From `index.json` take the page `url` and the reviewed `commit`
    (`OLD`). `Artifact action: "read"` the page and build on what comes back (merge it into
-   `<reviews_dir>/<repo-name>-<n>.html` if they differ). `ArtifactData list` the
-   `ignored` and `threads` collections. Get the new head (`NEW`) with
+   `<reviews_dir>/<repo-name>-<n>.html` if they differ). Read the ignores and threads
+   (`page_db.py list <repo> <n> ignored`, then `threads`). Get the new head (`NEW`) with
    `gh pr view <n> -R <repo> --json headRefOid`. **Refresh the page script** every run:
    replace the page's `<script>` block with the one in `reference-page.html`, keeping the
    page's own `const REVIEW = {…};` object, so pages built before a template fix get it
    (`node --check` the result). If the template's script uses CSS classes the page lacks,
    copy those rules too. A page file must not start with its own
    `<!doctype html>…<body>` line: the publish adds one, and a second nests the page.
-   If `NEW == OLD`: republish the page to its `url` (same `file_path`, no `capabilities`,
-   so they carry over), run a thread sync, set the entry's `checked_at` (see "File and URL"), say "no new commits", and
-   stop. Don't skip the republish: the page's buttons (Approve, Post to PR, Go deeper, Sync)
-   reach only the session that last published it. The session that built the page may have
-   ended, and then those presses are accepted ("Sent to Claude") but nothing answers them.
+   If `NEW == OLD`: republish the page to its `url` (same `file_path`), run a thread sync, set the entry's `checked_at` (see "File and URL"), say "no new commits", and
+   stop.
 2. **Start /code-review** on the PR (same level as before, default medium) in the
    background, as in step 1. While it runs:
 3. **Re-check every existing card** that isn't already fixed, against `NEW` (read the code
