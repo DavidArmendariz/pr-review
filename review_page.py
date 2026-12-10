@@ -166,9 +166,9 @@ def meta(name):
 TOOLS = r"""
 <div id="inbox-tools" hidden>
   <style>
-    #inbox-tools { position: fixed; right: 18px; bottom: 18px; z-index: 50; display: flex; gap: 6px; align-items: center;
-      padding: 8px 10px; border-radius: 10px; background: rgba(24, 28, 27, .94); border: 1px solid #343b38;
-      font: 13px -apple-system, "Segoe UI", sans-serif; color: #dfe5e2; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
+    #inbox-tools { display: flex; gap: 6px; align-items: center; justify-content: flex-end; flex-wrap: wrap;
+      margin: 0 0 10px; font: 13px -apple-system, "Segoe UI", sans-serif; color: #dfe5e2; }
+    #inbox-tools.loose { position: absolute; top: 14px; right: 24px; margin: 0; }
     #inbox-tools select, #inbox-tools button { font: inherit; font-size: 12.5px; border-radius: 6px; border: 1px solid #3d4642;
       background: #1d2220; color: #dfe5e2; padding: 3px 8px; }
     #inbox-tools button { cursor: pointer; }
@@ -188,6 +188,9 @@ TOOLS = r"""
   const box = document.getElementById("inbox-tools");
   const state = box.querySelector(".state");
   const select = box.querySelector("select");
+  const title = document.querySelector("h1");
+  if (title) title.before(box);
+  else box.classList.add("loose");
   const REBUILD_WARNING = "Rebuild replaces this page's content with a fresh review.\n\n" +
     "Kept: the page link, your ignores, the GitHub threads it follows.\n" +
     "Lost: fixed/changed history, Go deeper explanations and corrections, edited Post to PR drafts.\n\nRebuild anyway?";
