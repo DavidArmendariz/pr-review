@@ -671,6 +671,11 @@ couldn't be shown and why, or omit>", "reason": "<why there is no video, for ski
 5. **Made-up data only.** Create what the flow needs through the app's own screens or
    services in the copy, with obviously fake names. Never show or use a real person's
    data. Turn on any feature switch the flow needs in the copy only.
+   **Never invent an id for an outside service** (a payment account, a bank account, a
+   file in someone's storage): the app will call that service with it and fail. Create the
+   outside record through the app's own flow in the service's test mode; if that isn't
+   possible unattended, end the flow before the step that needs it and name that step in
+   `left_out`.
 6. **Record a real browser** driving the copy (Playwright in a scratch folder outside the
    repo; when the repo has its own demo-recording skill, use its helpers and layout, but
    stop before anything that posts to the PR or waits for me). Check every expected result
