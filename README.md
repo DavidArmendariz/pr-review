@@ -72,8 +72,9 @@ to change the tool itself.
 - Page buttons (Post to PR, Approve / Request changes / Comment, Go deeper, Sync) are
   answered by the session that last published the page. Every run republishes the page,
   including an update with no new commits, so the newest session answers. If that session
-  has ended, a press still shows "Sent to Claude" but nothing answers it: run Update review
-  from the inbox, then press again.
+  has ended or stopped answering, the page says so after 2 minutes with no acknowledgement
+  (the session writes `acks/<thread id>` in the page db): run Update review from the inbox,
+  then press again.
 
 ## Layout
 

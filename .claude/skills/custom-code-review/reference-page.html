@@ -571,10 +571,94 @@ const REVIEW = {
   me: "your-github-login",
   bugbot: ["cursor", "cursor[bot]"],
 };
+// A request sent to Claude counts only once the answering session writes the page db doc
+// acks/<thread id>: "working" on receipt, then "done" or "failed". Otherwise an idle
+// watch shows "Sent" while nothing happens.
+const Acks = (function () {
+  const PICKUP_MS = 120000;
+  const GRACE_MS = 5000;
+  const local = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { console.error(e); } },
+    remove(k) { try { localStorage.removeItem(k); } catch (e) { console.error(e); } },
+  };
+  let dbPromise = null;
+  function db() {
+    if (!dbPromise) {
+      dbPromise = window.claude && window.claude.use
+        ? window.claude.use("db").catch(error => { console.error(error); return null; })
+        : Promise.resolve(null);
+    }
+    return dbPromise;
+  }
+  const keyFor = key => "pending:" + REVIEW.number + ":" + REVIEW.commit + ":" + key;
+  function pending(key) {
+    try { return JSON.parse(local.get(keyFor(key)) || "null"); } catch (e) { return null; }
+  }
+  function remember(key, threadId) {
+    local.set(keyFor(key), JSON.stringify({ threadId, sentAt: Date.now() }));
+  }
+  function forget(key) { local.remove(keyFor(key)); }
+
+  // handlers: working(), done(ack), failed(ack), silent(), unconfirmed()
+  function follow(key, handlers) {
+    const sent = pending(key);
+    if (!sent) return false;
+    let over = false;
+    let picked = false;
+    let timer = null;
+    let unsubscribe = null;
+    const finish = () => {
+      over = true;
+      clearTimeout(timer);
+      if (unsubscribe) unsubscribe();
+      forget(key);
+    };
+    db().then(store => {
+      if (over) return;
+      if (!store) { finish(); handlers.unconfirmed(); return; }
+      timer = setTimeout(() => {
+        if (over || picked) return;
+        finish();
+        handlers.silent();
+      }, Math.max(GRACE_MS, PICKUP_MS - (Date.now() - sent.sentAt)));
+      unsubscribe = store.doc("acks/" + sent.threadId).onSnapshot(snap => {
+        if (over || !snap.exists) return;
+        const ack = snap.data();
+        if (ack.state === "working") {
+          picked = true;
+          handlers.working();
+          return;
+        }
+        finish();
+        if (ack.state === "done") handlers.done(ack);
+        else handlers.failed(ack);
+      }, error => console.error(error));
+      if (over) unsubscribe();
+    });
+    return true;
+  }
+
+  function show(el, text, kind, url) {
+    el.textContent = text;
+    el.className = "post-status" + (kind ? " " + kind : "");
+    if (typeof url !== "string" || !url.startsWith("https://")) return;
+    const link = document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = "Open on GitHub";
+    el.append(" ", link);
+  }
+
+  const SILENT = "No Claude session answered within 2 minutes, so nothing happened. Run Update review in the inbox, then press again.";
+  const UNCONFIRMED = "Sent to Claude, but this view can't confirm it. Check the comment thread for Claude's reply.";
+  return { remember, follow, pending, show, SILENT, UNCONFIRMED };
+})();
 (function () {
   const PR = REVIEW;
   const boxes = Array.from(document.querySelectorAll(".post"));
-  const sentKey = box => "posted:" + PR.number + ":" + box.querySelector("textarea").id;
+  const sentKey = box => "confirmed-post:" + PR.number + ":" + box.querySelector("textarea").id;
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) { console.error(e); } },
@@ -612,7 +696,7 @@ const REVIEW = {
     let state = "off";
     try { state = await comments.canSendToClaude(); } catch (e) { console.error(e); }
     boxes.forEach(box => {
-      if (store.get(sentKey(box))) return;
+      if (store.get(sentKey(box)) || Acks.pending(ackKey(box))) return;
       const btn = box.querySelector('[data-act="post"]');
       btn.disabled = state !== "available";
       if (state !== "available") setStatus(box, REASONS[state] || REASONS.off);
@@ -628,10 +712,9 @@ const REVIEW = {
     setStatus(box, "Sending to Claude…");
     try {
       const anchor = await comments.anchorFor(box);
-      await comments.sendToClaude({ anchor, text: message(box) });
-      store.set(sentKey(box), "1");
-      btn.textContent = "Sent";
-      setStatus(box, "Sent. Claude posts it on the PR and replies in this comment thread with the link.", "ok");
+      const sent = await comments.sendToClaude({ anchor, text: message(box) });
+      Acks.remember(ackKey(box), sent.threadId);
+      followPost(box, btn);
     } catch (error) {
       console.error(error);
       const code = error && error.code;
@@ -658,12 +741,40 @@ const REVIEW = {
     }
   }
 
+  const ackKey = box => "post:" + box.querySelector("textarea").id;
+
+  function followPost(box, btn) {
+    const status = box.querySelector(".post-status");
+    btn.disabled = true;
+    Acks.show(status, "Sent. Waiting for Claude to pick it up…");
+    Acks.follow(ackKey(box), {
+      working() { Acks.show(status, "Claude picked it up and is posting it…"); },
+      done(ack) {
+        store.set(sentKey(box), ack.url || "1");
+        btn.textContent = "Posted";
+        Acks.show(status, "Posted on the PR.", "ok", ack.url);
+      },
+      failed(ack) {
+        btn.disabled = false;
+        Acks.show(status, "Not posted: " + (ack.error || "Claude couldn't post it") + ".", "err");
+      },
+      silent() {
+        btn.disabled = false;
+        Acks.show(status, Acks.SILENT, "err");
+      },
+      unconfirmed() { Acks.show(status, Acks.UNCONFIRMED); },
+    });
+  }
+
   boxes.forEach(box => {
     const postBtn = box.querySelector('[data-act="post"]');
-    if (store.get(sentKey(box))) {
+    const posted = store.get(sentKey(box));
+    if (posted) {
       postBtn.disabled = true;
-      postBtn.textContent = "Sent";
-      setStatus(box, "Already sent to Claude from this browser.", "ok");
+      postBtn.textContent = "Posted";
+      Acks.show(box.querySelector(".post-status"), "Already posted from this browser.", "ok", posted);
+    } else if (Acks.pending(ackKey(box))) {
+      followPost(box, postBtn);
     }
     postBtn.addEventListener("click", () => post(box, postBtn));
     box.querySelector('[data-act="copy"]').addEventListener("click", e => copy(box, e.currentTarget));
@@ -672,7 +783,7 @@ const REVIEW = {
   if (window.claude && window.claude.use) {
     window.claude.use("comments").then(ns => {
       comments = ns;
-      if (!ns) { boxes.forEach(box => { if (!store.get(sentKey(box))) { box.querySelector('[data-act="post"]').disabled = true; setStatus(box, REASONS.off); } }); return; }
+      if (!ns) { boxes.forEach(box => { if (!store.get(sentKey(box)) && !Acks.pending(ackKey(box))) { box.querySelector('[data-act="post"]').disabled = true; setStatus(box, REASONS.off); } }); return; }
       refreshAvailability();
       document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshAvailability(); });
     }).catch(error => console.error(error));
@@ -716,9 +827,34 @@ const REVIEW = {
     });
   }
 
+  function followAsk(card, btn, status) {
+    btn.dataset.asked = "1";
+    btn.disabled = true;
+    Acks.show(status, "Sent. Waiting for Claude to pick it up…");
+    Acks.follow("ask:" + card.dataset.card, {
+      working() { Acks.show(status, "Claude is checking this finding. The answer arrives in the comment thread, and the card updates."); },
+      done() {
+        btn.textContent = "Asked";
+        Acks.show(status, "Answered in the comment thread here.", "ok");
+      },
+      failed(ack) {
+        delete btn.dataset.asked;
+        Acks.show(status, "Claude couldn't finish: " + (ack.error || "no reason given") + ".", "err");
+        refreshAsk();
+      },
+      silent() {
+        delete btn.dataset.asked;
+        Acks.show(status, Acks.SILENT + " Or use Copy prompt.", "err");
+        refreshAsk();
+      },
+      unconfirmed() { Acks.show(status, Acks.UNCONFIRMED); },
+    });
+  }
+
   sendButtons.forEach(btn => {
     const card = btn.closest("article.finding");
     const status = btn.parentElement.querySelector(".post-status");
+    if (Acks.pending("ask:" + card.dataset.card)) followAsk(card, btn, status);
     btn.addEventListener("click", async () => {
       if (!comments) return;
       btn.disabled = true;
@@ -727,11 +863,9 @@ const REVIEW = {
       try {
         const anchor = await comments.anchorFor(card.querySelector("header"));
         const prompt = promptFor(card) + "\nReply in this comment thread with the explanation (keep it under 4,000 characters).";
-        await comments.sendToClaude({ anchor, text: prompt.slice(0, 3900) });
-        btn.dataset.asked = "1";
-        btn.textContent = "Asked";
-        status.textContent = "Sent. The answer arrives in the comment thread here, and the card updates.";
-        status.className = "post-status ok";
+        const sent = await comments.sendToClaude({ anchor, text: prompt.slice(0, 3900) });
+        Acks.remember("ask:" + card.dataset.card, sent.threadId);
+        followAsk(card, btn, status);
       } catch (error) {
         console.error(error);
         const code = error && error.code;
@@ -740,7 +874,6 @@ const REVIEW = {
           : code === "consent_required" ? "Allow comments from this page, then press Ask Claude again."
           : "Not sent (" + (code || "error") + "). Use Copy prompt instead.";
         status.className = "post-status err";
-      } finally {
         refreshAsk();
       }
     });
@@ -789,7 +922,7 @@ const REVIEW = {
   const statusEl = box.querySelector(".post-status");
   const confirmEl = box.querySelector(".confirm");
   const LABELS = { APPROVE: "Approved", REQUEST_CHANGES: "Changes requested", COMMENT: "Commented" };
-  const sentKey = "reviewed:" + PR.number + ":" + PR.commit;
+  const sentKey = "submitted:" + PR.number + ":" + PR.commit;
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) { console.error(e); } },
@@ -821,9 +954,9 @@ const REVIEW = {
     setStatus("Sending to Claude…");
     try {
       const anchor = await comments.anchorFor(box);
-      await comments.sendToClaude({ anchor, text: message(event, body) });
-      store.set(sentKey, event);
-      setStatus("Sent: " + LABELS[event] + ". Claude submits it on GitHub and replies in this comment thread with the link.", "ok");
+      const sent = await comments.sendToClaude({ anchor, text: message(event, body) });
+      Acks.remember("review:" + event, sent.threadId);
+      followReview(event);
     } catch (error) {
       console.error(error);
       const code = error && error.code;
@@ -848,17 +981,54 @@ const REVIEW = {
   confirmEl.querySelector('[data-confirm="yes"]').addEventListener("click", () => { confirmEl.hidden = true; send("APPROVE"); });
   confirmEl.querySelector('[data-confirm="no"]').addEventListener("click", () => { confirmEl.hidden = true; setStatus(""); });
 
-  const previous = store.get(sentKey);
-  if (previous) setStatus("Already sent from this browser for this commit: " + (LABELS[previous] || previous) + ".", "ok");
+  let waiting = false;
+  function followReview(event) {
+    waiting = true;
+    setDisabled(true);
+    setStatus(LABELS[event] + ": sent. Waiting for Claude to pick it up…");
+    const settle = () => { waiting = false; refresh(); };
+    Acks.follow("review:" + event, {
+      working() { setStatus(LABELS[event] + ": Claude picked it up and is submitting it…"); },
+      done(ack) {
+        store.set(sentKey, event);
+        store.set(sentKey + ":url", ack.url || "");
+        settle();
+      },
+      failed(ack) {
+        settle();
+        setStatus("Not submitted: " + (ack.error || "Claude couldn't submit it") + ".", "err");
+      },
+      silent() {
+        settle();
+        setStatus(Acks.SILENT, "err");
+      },
+      unconfirmed() {
+        waiting = false;
+        setStatus(Acks.UNCONFIRMED);
+      },
+    });
+  }
+
+  function showSubmitted() {
+    const previous = store.get(sentKey);
+    if (!previous) return false;
+    Acks.show(statusEl, "Submitted on GitHub from this browser for this commit: " + (LABELS[previous] || previous) + ".", "ok", store.get(sentKey + ":url"));
+    return true;
+  }
 
   async function refresh() {
+    if (waiting) return;
     let state = "off";
     try { state = comments ? await comments.canSendToClaude() : "off"; } catch (e) { console.error(e); }
+    if (waiting) return;
     setDisabled(state !== "available");
     if (state === "no_session") setStatus("No Claude session is listening right now. Open the review session in Claude Code, or review on GitHub.");
     else if (state !== "available") setStatus("Submitting from this page isn't available here. Review on GitHub.");
-    else if (!previous) setStatus("");
+    else if (!showSubmitted()) setStatus("");
   }
+
+  showSubmitted();
+  Object.keys(LABELS).forEach(event => { if (Acks.pending("review:" + event)) followReview(event); });
 
   setDisabled(true);
   if (window.claude && window.claude.use) {

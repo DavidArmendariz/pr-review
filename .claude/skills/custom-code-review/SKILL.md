@@ -347,8 +347,9 @@ script adds `start_line:` to the post request only when `data-start-line` is set
 
 **Script:** comes with `reference-page.html` and reads `REVIEW`. It enables Post only when
 `comments.canSendToClaude()` is `"available"`, sends via `comments.sendToClaude` anchored
-at the box, shows a reason for every error code, remembers sent boxes in localStorage,
-and falls back to Copy. The `.post*` CSS is in the same file.
+at the box, shows a reason for every error code, and falls back to Copy. After a send it
+waits for the acknowledgement below and marks the box Posted only on `done`. The `.post*`
+CSS is in the same file.
 
 **Review box** (one per page, under the verdict):
 
@@ -375,6 +376,22 @@ sending (never `confirm()`, the viewer blocks it). Summary text: blocking → th
 findings as a short numbered list, each with its fix; mergeable with nits → one line
 approving plus the nits; mergeable → empty or one line. Copy the second `<script>` IIFE
 and the `.review-box` CSS from `reference-page.html` (it reads `REVIEW`).
+
+**Acknowledge every page request in the page db.** The page can't read comment replies
+(the comments API is write-only), and `canSendToClaude()` says "available" for any session
+holding a watch, even one that has stopped answering. So the page counts a Post, review or
+Go deeper press as handled only through the `acks` collection, keyed by the comment's
+thread id (the id in the notification):
+1. **First tool call** when the request arrives, before any other work:
+   `ArtifactData set`, collection `acks`, doc id `<thread id>`,
+   data `{"state": "working", "at": "<ISO time>"}`. If it doesn't land within 2 minutes of
+   the press, the page tells me nothing happened and to run Update review.
+2. **Last step**, before replying in the thread: `ArtifactData update` on the same doc with
+   the `version` the set returned as `if_version`, data
+   `{"state": "done", "url": "<GitHub URL, if any>"}`, or
+   `{"state": "failed", "error": "<one short line>"}` when nothing reached GitHub.
+   Never write `done` unless the post, review or card update actually happened.
+Sync requests don't need one.
 
 **When a "Post this to GitHub PR …" comment arrives** in this session from the page:
 1. It's my explicit request to post that exact text; no extra confirmation needed. Post
@@ -448,8 +465,9 @@ review threads of PR …" comment arrives):
 The card already explains it simply, so a **Go deeper** press (an artifact comment
 starting "Go deeper on this finding from my /custom-code-review …"), a pasted Copy prompt, or
 any "explain this finding more" asks for the real mechanism. When it arrives as a
-comment, answer in that comment thread (under 4,000 characters), update the card,
-republish, then resolve the thread.
+comment, acknowledge it (`working`, see "Acknowledge every page request"), answer in that
+comment thread (under 4,000 characters), update the card, republish, write `done`, then
+resolve the thread.
 
 1. **Verify before explaining.** Read the code at the reviewed commit and on master, and
    test the claim when it can be tested (a probe in the project's dev environment as the
