@@ -27,7 +27,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / ".agents" / "skills" / "custom-code-review"))
@@ -263,7 +263,7 @@ REPLIES_QUERY = """
 query($owner:String!, $repo:String!, $n:Int!) {
   repository(owner:$owner, name:$repo) {
     pullRequest(number:$n) {
-      reviewThreads(first:100) { nodes { isResolved path comments(last:30) { nodes { author { login } createdAt url bodyText } } } }
+      reviewThreads(first:100) { nodes { isResolved path root: comments(first:1) { nodes { databaseId } } comments(last:30) { nodes { author { login } createdAt url bodyText } } } }
     }
   }
 }
@@ -282,6 +282,9 @@ def replies_to_me(account, repo, number):
         print(f"[pr-review] replies for {repo}#{number}: {error}")
         return []
     replies = []
+    name = page_db.name_for(repo, number)
+    on_page = read_json(review_config.REVIEWS_DIR / f"{name}.threads.json")
+    has_page = (review_config.REVIEWS_DIR / f"{name}.html").is_file()
     for thread in threads:
         comments = thread["comments"]["nodes"]
         logins = [(c["author"] or {}).get("login", "") for c in comments]
@@ -293,7 +296,9 @@ def replies_to_me(account, repo, number):
         if not after:
             continue
         latest = after[-1]
-        replies.append({"who": latest["author"]["login"], "at": latest["createdAt"], "url": latest["url"],
+        root = thread["root"]["nodes"]
+        box = on_page.get(str(root[0]["databaseId"])) if root and has_page else None
+        replies.append({"pageUrl": f"/review/{name}#thread={quote(str(box), safe='')}" if box else None,"who": latest["author"]["login"], "at": latest["createdAt"], "url": latest["url"],
                         "path": thread["path"], "count": len(after),
                         "text": " ".join(latest["bodyText"].split())[:REPLY_EXCERPT_CHARS]})
     return sorted(replies, key=lambda r: r["at"], reverse=True)

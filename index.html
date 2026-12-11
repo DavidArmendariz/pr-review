@@ -63,7 +63,6 @@
   .run { margin-top: 4px; }
   .run .gen { white-space: normal; }
   .muted-row { opacity: .6; }
-  .row.reply { align-items: flex-start; }
   .reply-text { margin: 4px 0; color: var(--text); font-size: 13.5px; line-height: 1.45; white-space: normal; }
   a.replied { color: var(--warn, #e0a84a); font-weight: 600; text-decoration: none; }
   #replies { margin-bottom: 22px; }
@@ -209,8 +208,8 @@ function repliesBlock() {
       <div class="meta"><span>${esc(r.pr.repository.name)}#${r.pr.number}</span><span>${age(r.at)} ago</span>${r.path ? `<span>${esc(r.path.split("/").pop())}</span>` : ""}${r.count > 1 ? `<span>${r.count} new comments in this thread</span>` : ""}</div>
     </div>
     <div class="actions">
-      <a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener">Open thread</a>
-      ${r.pr.reviewUrl ? `<a class="btn" href="${esc(r.pr.reviewUrl)}">Review page</a>` : ""}
+      ${r.pageUrl ? `<a class="btn" href="${esc(r.pageUrl)}">Open thread</a>` : r.pr.reviewUrl ? `<a class="btn" href="${esc(r.pr.reviewUrl)}">Review page</a>` : ""}
+      <a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener">On GitHub</a>
       <button class="push-right" data-seen="${esc(r.url)}">${isRead ? "Mark unread" : "Mark read"}</button>
     </div>
   </div>`;

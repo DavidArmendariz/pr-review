@@ -607,7 +607,28 @@ LEAN = r"""
     const link = event.target.closest('a[href^="#"]');
     if (link) openTarget(link.getAttribute("href").slice(1));
   });
-  if (location.hash) openTarget(location.hash.slice(1));
+  // #thread=<box key>: a notification's link to one GitHub thread on this page.
+  function openThread() {
+    const match = location.hash.match(/^#thread=(.+)$/);
+    if (!match) return false;
+    const key = decodeURIComponent(match[1]);
+    const holder = [...document.querySelectorAll("[data-thread]")].find(el => el.dataset.thread === key) || document.getElementById(key);
+    const card = holder && holder.closest("article.finding");
+    if (!card) return false;
+    const inBackground = card.closest("details.lean-background");
+    if (inBackground) inBackground.open = true;
+    const reveal = () => {
+      setOpen(card, true);
+      const show = card.querySelector("[data-expand]");
+      if (card.classList.contains("waiting") && show) show.click();
+      (card.querySelector(".gh-thread:not([hidden])") || card).scrollIntoView({ block: "start", behavior: "smooth" });
+    };
+    reveal();
+    setTimeout(reveal, 1500);
+    return true;
+  }
+  window.addEventListener("hashchange", openThread);
+  if (location.hash && !openThread()) openTarget(location.hash.slice(1));
 
   if (document.querySelector(".lean-summary")) return;
   const verdictBox = document.querySelector(".verdict");
