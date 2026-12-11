@@ -63,6 +63,11 @@
   .run { margin-top: 4px; }
   .run .gen { white-space: normal; }
   .muted-row { opacity: .6; }
+  .row.reply { align-items: flex-start; }
+  .reply-text { margin: 4px 0; color: var(--text); font-size: 13.5px; line-height: 1.45; white-space: normal; }
+  a.replied { color: var(--warn, #e0a84a); font-weight: 600; text-decoration: none; }
+  #replies { margin-bottom: 22px; }
+  #replies .count { color: var(--warn, #e0a84a); }
   .empty { color: var(--muted); padding: 12px 2px; }
   .error { color: var(--bad); }
   details > summary { cursor: pointer; list-style: none; }
@@ -99,6 +104,9 @@ function age(iso) {
 
 const GEN_POLL_MS = 30 * 1000;
 const flashes = {};
+const SEEN_KEY = "pr-review:seen-replies";
+let seenReplies = new Set();
+try { seenReplies = new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || "[]")); } catch (error) { console.error(error); }
 let reviewerChoices = { default: null, enabled: [] };
 const picked = {};
 const VERBS = { update: "Updating review", requests: "Going deeper", opinion: "Getting a second opinion" };
@@ -149,6 +157,8 @@ function row(pr) {
   if (pr.approvals) status.push(`${pr.approvals} approved`);
   if (pr.changesRequested) status.push(`<span class="ci-failing">changes requested</span>`);
   if (pr.youReviewed) status.push("you reviewed before");
+  const unread = (pr.replies || []).filter(r => !seenReplies.has(r.url)).length;
+  if (unread) status.push(`<a class="replied" href="#replies">${unread} ${unread === 1 ? "reply" : "replies"} to you</a>`);
   if (pr.reviewer) status.push(`reviewed by ${esc(labelOf(pr.reviewer))}`);
   return `<div class="row stacked ${pr.done ? "muted-row" : ""}">
     <div class="main">
@@ -168,6 +178,31 @@ function row(pr) {
       <button data-done="${esc(pr.key)}">${pr.done ? "Undo" : "Done"}</button>
     </div>
   </div>`;
+}
+
+function repliesBlock() {
+  const all = prs.flatMap(pr => (pr.replies || []).map(reply => ({ ...reply, pr })))
+    .sort((a, b) => new Date(b.at) - new Date(a.at));
+  const unread = all.filter(r => !seenReplies.has(r.url));
+  const read = all.filter(r => seenReplies.has(r.url));
+  if (!all.length) return "";
+  const item = (r, isRead) => `<div class="row reply ${isRead ? "muted-row" : ""}">
+    <div class="main">
+      <div class="title"><strong>${esc(r.who)}</strong> replied to you · <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.pr.title)}</a></div>
+      <div class="reply-text">${esc(r.text)}</div>
+      <div class="meta"><span>${esc(r.pr.repository.name)}#${r.pr.number}</span><span>${age(r.at)} ago</span>${r.path ? `<span>${esc(r.path.split("/").pop())}</span>` : ""}${r.count > 1 ? `<span>${r.count} new comments in this thread</span>` : ""}</div>
+    </div>
+    <div class="actions">
+      <a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener">Open thread</a>
+      ${r.pr.reviewUrl ? `<a class="btn" href="${esc(r.pr.reviewUrl)}">Review page</a>` : ""}
+      <button data-seen="${esc(r.url)}">${isRead ? "Mark unread" : "Mark read"}</button>
+    </div>
+  </div>`;
+  return `<section id="replies">
+    <h2>Replies to your comments <span class="count">${unread.length}</span></h2>
+    ${unread.length ? unread.map(r => item(r, false)).join("") : '<div class="empty">Nothing new.</div>'}
+    ${read.length ? `<details><summary><h2>Read (${read.length})</h2></summary>${read.map(r => item(r, true)).join("")}</details>` : ""}
+  </section>`;
 }
 
 function mineRow(pr) {
@@ -233,8 +268,10 @@ function accountBlock(account) {
 
 function render() {
   const waiting = prs.filter(p => !p.done && !p.isDraft && (p.reason === "you" || p.reason === "assigned")).length;
-  document.title = waiting ? `(${waiting}) Review Inbox` : "Review Inbox";
-  document.getElementById("list").innerHTML = accountsData.map(accountBlock).join("");
+  const unreadReplies = prs.flatMap(p => p.replies || []).filter(r => !seenReplies.has(r.url)).length;
+  const badge = waiting + unreadReplies;
+  document.title = badge ? `(${badge}) Review Inbox` : "Review Inbox";
+  document.getElementById("list").innerHTML = repliesBlock() + accountsData.map(accountBlock).join("");
 }
 
 async function load(fresh = false) {
@@ -300,6 +337,11 @@ async function generate(pr, button) {
 document.addEventListener("click", async event => {
   const target = event.target.closest("button, code[data-copy]");
   if (!target) return;
+  if (target.dataset.seen) {
+    seenReplies.has(target.dataset.seen) ? seenReplies.delete(target.dataset.seen) : seenReplies.add(target.dataset.seen);
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seenReplies].slice(-500))); } catch (error) { console.error(error); }
+    render();
+  }
   if (target.dataset.done) toggleDone(prs.find(p => p.key === target.dataset.done));
   if (target.dataset.generate) generate(prs.find(p => p.key === target.dataset.generate), target);
   if (target.dataset.copy) {

@@ -259,6 +259,46 @@ def session_running(repo, number):
 
 
 BUTTONS = review_page.Buttons(start_requests_session, session_running)
+REPLIES_QUERY = """
+query($owner:String!, $repo:String!, $n:Int!) {
+  repository(owner:$owner, name:$repo) {
+    pullRequest(number:$n) {
+      reviewThreads(first:100) { nodes { isResolved path comments(last:30) { nodes { author { login } createdAt url bodyText } } } }
+    }
+  }
+}
+"""
+REPLY_EXCERPT_CHARS = 220
+
+
+def replies_to_me(account, repo, number):
+    """Unresolved threads I commented in where a person wrote after my last comment, newest first."""
+    owner, name = repo.split("/")
+    try:
+        data = json.loads(account.run(["gh", "api", "graphql", "-f", f"query={REPLIES_QUERY}", "-F", f"owner={owner}",
+                                       "-F", f"repo={name}", "-F", f"n={number}"]))
+        threads = data["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]
+    except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError, KeyError, TypeError) as error:
+        print(f"[pr-review] replies for {repo}#{number}: {error}")
+        return []
+    replies = []
+    for thread in threads:
+        comments = thread["comments"]["nodes"]
+        logins = [(c["author"] or {}).get("login", "") for c in comments]
+        if thread["isResolved"] or account.login not in logins:
+            continue
+        last_mine = max(i for i, login in enumerate(logins) if login == account.login)
+        after = [c for c, login in zip(comments[last_mine + 1:], logins[last_mine + 1:])
+                 if not login.endswith("[bot]") and login not in account.bugbot and login not in account.noise]
+        if not after:
+            continue
+        latest = after[-1]
+        replies.append({"who": latest["author"]["login"], "at": latest["createdAt"], "url": latest["url"],
+                        "path": thread["path"], "count": len(after),
+                        "text": " ".join(latest["bodyText"].split())[:REPLY_EXCERPT_CHARS]})
+    return sorted(replies, key=lambda r: r["at"], reverse=True)
+
+
 CHAT = chat.Chat(account_for, lambda account: claude_env(account, account.env))
 
 
@@ -300,6 +340,7 @@ def pr_details(account, pr, done, reviews, generating):
         "commitsSinceReview": commits_since(account, repo, entry.get("commit"), view["headRefOid"]),
         "generating": generating.get(key),
         "canGenerate": repo in account.repos,
+        "replies": replies_to_me(account, repo, pr["number"]),
     }
 
 
