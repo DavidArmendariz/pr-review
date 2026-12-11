@@ -67,6 +67,11 @@
   .reply-text { margin: 4px 0; color: var(--text); font-size: 13.5px; line-height: 1.45; white-space: normal; }
   a.replied { color: var(--warn, #e0a84a); font-weight: 600; text-decoration: none; }
   #replies { margin-bottom: 22px; }
+  a.bell { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 30px;
+    border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
+  a.bell:hover, a.bell.here { border-color: var(--accent); color: var(--accent); }
+  .bell-count { position: absolute; top: -7px; right: -7px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px;
+    background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; }
   #replies .count { color: var(--warn, #e0a84a); }
   .empty { color: var(--muted); padding: 12px 2px; }
   .error { color: var(--bad); }
@@ -79,10 +84,15 @@
 <body>
 <main>
   <header>
-    <h1>Review inbox</h1>
+    <h1 id="page-title">Review inbox</h1>
     <span class="sub" id="status">Loading…</span>
+    <a class="btn" id="back" href="/" hidden>Inbox</a>
     <a class="btn" href="/settings">Settings</a>
     <button id="refresh">Refresh</button>
+    <a class="bell" id="bell" href="/notifications" title="Replies to your comments" aria-label="Notifications">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+      <span class="bell-count" id="bell-count" hidden></span>
+    </a>
   </header>
   <div id="list"></div>
 </main>
@@ -104,6 +114,12 @@ function age(iso) {
 
 const GEN_POLL_MS = 30 * 1000;
 const flashes = {};
+const NOTIFICATIONS = location.pathname === "/notifications";
+if (NOTIFICATIONS) {
+  document.getElementById("page-title").textContent = "Notifications";
+  document.getElementById("back").hidden = false;
+  document.getElementById("bell").classList.add("here");
+}
 const SEEN_KEY = "pr-review:seen-replies";
 let seenReplies = new Set();
 try { seenReplies = new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || "[]")); } catch (error) { console.error(error); }
@@ -158,7 +174,7 @@ function row(pr) {
   if (pr.changesRequested) status.push(`<span class="ci-failing">changes requested</span>`);
   if (pr.youReviewed) status.push("you reviewed before");
   const unread = (pr.replies || []).filter(r => !seenReplies.has(r.url)).length;
-  if (unread) status.push(`<a class="replied" href="#replies">${unread} ${unread === 1 ? "reply" : "replies"} to you</a>`);
+  if (unread) status.push(`<a class="replied" href="/notifications">${unread} ${unread === 1 ? "reply" : "replies"} to you</a>`);
   if (pr.reviewer) status.push(`reviewed by ${esc(labelOf(pr.reviewer))}`);
   return `<div class="row stacked ${pr.done ? "muted-row" : ""}">
     <div class="main">
@@ -185,7 +201,7 @@ function repliesBlock() {
     .sort((a, b) => new Date(b.at) - new Date(a.at));
   const unread = all.filter(r => !seenReplies.has(r.url));
   const read = all.filter(r => seenReplies.has(r.url));
-  if (!all.length) return "";
+  if (!all.length) return '<div class="empty">No one has replied to your review comments.</div>';
   const item = (r, isRead) => `<div class="row reply ${isRead ? "muted-row" : ""}">
     <div class="main">
       <div class="title"><strong>${esc(r.who)}</strong> replied to you · <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.pr.title)}</a></div>
@@ -271,7 +287,10 @@ function render() {
   const unreadReplies = prs.flatMap(p => p.replies || []).filter(r => !seenReplies.has(r.url)).length;
   const badge = waiting + unreadReplies;
   document.title = badge ? `(${badge}) Review Inbox` : "Review Inbox";
-  document.getElementById("list").innerHTML = repliesBlock() + accountsData.map(accountBlock).join("");
+  const count = document.getElementById("bell-count");
+  count.hidden = !unreadReplies;
+  count.textContent = unreadReplies;
+  document.getElementById("list").innerHTML = NOTIFICATIONS ? repliesBlock() : accountsData.map(accountBlock).join("");
 }
 
 async function load(fresh = false) {
