@@ -55,7 +55,7 @@
   .row.stacked .main { width: 100%; }
   .row.stacked .title { white-space: normal; }
   .row.stacked .actions { max-width: none; justify-content: flex-start; border-top: 1px solid var(--border); padding-top: 8px; }
-  .row.stacked .actions [data-done] { margin-left: auto; }
+  .row.stacked .actions [data-done], .row.stacked .actions .push-right { margin-left: auto; }
   .group { display: inline-flex; gap: 4px; align-items: center; }
   select { font: inherit; font-size: 12.5px; border: 1px solid var(--border); background: var(--card); color: var(--text);
     border-radius: 6px; padding: 3px 6px; max-width: 190px; cursor: pointer; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2393a0b0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 7px center; padding-right: 24px; }
@@ -202,7 +202,7 @@ function repliesBlock() {
   const unread = all.filter(r => !seenReplies.has(r.url));
   const read = all.filter(r => seenReplies.has(r.url));
   if (!all.length) return '<div class="empty">No one has replied to your review comments.</div>';
-  const item = (r, isRead) => `<div class="row reply ${isRead ? "muted-row" : ""}">
+  const item = (r, isRead) => `<div class="row stacked reply ${isRead ? "muted-row" : ""}">
     <div class="main">
       <div class="title"><strong>${esc(r.who)}</strong> replied to you · <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.pr.title)}</a></div>
       <div class="reply-text">${esc(r.text)}</div>
@@ -211,7 +211,7 @@ function repliesBlock() {
     <div class="actions">
       <a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener">Open thread</a>
       ${r.pr.reviewUrl ? `<a class="btn" href="${esc(r.pr.reviewUrl)}">Review page</a>` : ""}
-      <button data-seen="${esc(r.url)}">${isRead ? "Mark unread" : "Mark read"}</button>
+      <button class="push-right" data-seen="${esc(r.url)}">${isRead ? "Mark unread" : "Mark read"}</button>
     </div>
   </div>`;
   return `<section id="replies">
@@ -231,7 +231,7 @@ function mineRow(pr) {
   if (pr.threads.people) facts.push(`<span class="ci-running">${pr.threads.people} unresolved from people</span>`);
   if (pr.threads.bots) facts.push(`${pr.threads.bots} unresolved from other bots`);
   if (pr.threads.answered) facts.push(`${pr.threads.answered} you answered, waiting on them`);
-  return `<div class="row">
+  return `<div class="row stacked">
     <div class="main">
       <div class="title"><a href="${esc(pr.url)}" target="_blank" rel="noopener">${esc(pr.title)}</a></div>
       <div class="meta">
@@ -243,8 +243,8 @@ function mineRow(pr) {
       </div>
     </div>
     <div class="actions">
-      ${pr.attention.length ? `<span class="needs">needs you</span>` : `<span class="calm">all clear</span>`}
       <a class="btn" href="${esc(pr.url)}" target="_blank" rel="noopener">Open on GitHub</a>
+      ${pr.attention.length ? `<span class="needs push-right">needs you</span>` : `<span class="calm push-right">all clear</span>`}
     </div>
   </div>`;
 }
