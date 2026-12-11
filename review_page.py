@@ -512,6 +512,9 @@ CHAT_WIDGET = r"""
 
 LEAN = r"""
 <style>
+  a.back-to-inbox { display: inline-block; margin: 0 0 16px; padding: 6px 12px; border: 1px solid var(--line, #2c3330); border-radius: 8px;
+    color: var(--fg, #e4e8e5); text-decoration: none; font: 500 13.5px -apple-system, "Segoe UI", sans-serif; }
+  a.back-to-inbox:hover { border-color: var(--accent, #6cc4ad); color: var(--accent, #6cc4ad); }
   .lean-summary { border: 1px solid var(--line, #2c3330); background: var(--surface, #1a1e1c); border-radius: 12px;
     padding: 16px 18px; margin: 18px 0 8px; display: grid; gap: 12px; }
   .lean-summary .row { display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: baseline; }
@@ -548,6 +551,15 @@ LEAN = r"""
   const OPEN_KEY = "lean-open:" + location.pathname;
   const opened = new Set(JSON.parse(sessionStorage.getItem(OPEN_KEY) || "[]"));
   const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  if (/^(127\.0\.0\.1|localhost)$/.test(location.hostname) && !document.querySelector(".back-to-inbox")) {
+    const back = document.createElement("a");
+    back.className = "back-to-inbox";
+    back.href = "/";
+    back.textContent = "← Inbox";
+    const nav = document.querySelector("nav.side");
+    if (nav && getComputedStyle(nav).display !== "none") nav.prepend(back);
+    else (document.querySelector("h1") || wrap.firstElementChild || wrap).before(back);
+  }
   const cards = [...document.querySelectorAll("article.finding")];
   const cardKey = card => card.dataset.card || card.querySelector("h3")?.textContent.trim();
 
