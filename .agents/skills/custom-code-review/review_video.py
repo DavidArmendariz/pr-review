@@ -71,11 +71,14 @@ FRAME = """<!doctype html><html><head><meta charset="utf-8">
 <div id="counter"></div>
 <div id="caption"></div>
 <script>
-  const STEPS = %(steps)s;
-  const i = Math.max(0, Math.min(STEPS.length - 1, parseInt(location.hash.slice(1) || "0", 10)));
-  try { if (typeof window.show === "function") window.show(i); } catch (error) { console.error(error); }
-  document.getElementById("caption").textContent = STEPS[i].caption;
-  document.getElementById("counter").textContent = (i + 1) + " / " + STEPS.length;
+  // In a function of its own: a scene's script may declare any name (STEPS, i) without breaking the captions.
+  (function () {
+    const steps = %(steps)s;
+    const index = Math.max(0, Math.min(steps.length - 1, parseInt(location.hash.slice(1) || "0", 10)));
+    document.getElementById("caption").textContent = steps[index].caption;
+    document.getElementById("counter").textContent = (index + 1) + " / " + steps.length;
+    try { if (typeof window.show === "function") window.show(index); } catch (error) { console.error(error); }
+  })();
 </script>
 </body></html>"""
 
