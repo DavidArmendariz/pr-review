@@ -185,7 +185,6 @@ function row(pr) {
         <span>${esc(pr.repository.name)}#${pr.number}</span>
         <span>${esc(pr.author.login)}</span>
         <span class="${waiting > 48 ? "old" : ""}">opened ${age(pr.createdAt)} ago</span>
-        <span><span class="add">+${pr.additions}</span> <span class="del">−${pr.deletions}</span> · ${pr.changedFiles} files</span>
         ${status.join(" · ")}
         ${pr.isDraft ? '<span class="chip">draft</span>' : ""}
       </div>
@@ -240,7 +239,6 @@ function mineRow(pr) {
       <div class="meta">
         <span>${esc(pr.repository.name)}#${pr.number}</span>
         <span>updated ${age(pr.updatedAt)} ago</span>
-        <span><span class="add">+${pr.additions}</span> <span class="del">−${pr.deletions}</span> · ${pr.changedFiles} files</span>
         ${facts.join(" · ")}
         ${pr.isDraft ? '<span class="chip">draft</span>' : ""}
       </div>
