@@ -183,8 +183,13 @@ and the code on master:
 
 ## 4. Check what others already raised
 
+This is a second pass, not a summary: authors often leave BugBot's comments unanswered, and
+I want to know which ones are real so I can insist. Check each with the same care as your
+own findings (step 5): read the code at the head sha, follow the callers, and test the
+claim when it can be tested. "BugBot said so" proves nothing either way.
+
 For each BugBot/bot/human thread, read the code it points at (at the head sha) and decide:
-- **Still valid** — the problem exists at head.
+- **Still valid** — the problem exists at head, and you can name what goes wrong and when.
 - **Fixed** — a later commit addressed it (the thread may still be open).
 - **Disagree** — the claim is wrong; say why with code.
 Resolved threads: one line each unless the fix looks wrong.
@@ -333,7 +338,22 @@ first sentence must stand alone.
    db docs, so it only knows about replies as of the last thread sync. The logic lives in
    `markWaiting` inside the threads `<script>` IIFE in `reference-page.html`, with the
    `article.finding.waiting` / `.replied` CSS. Ignored wins over collapsed.
-   **BugBot cards start collapsed:** write them as
+   **A BugBot finding you confirmed needs me, so it stays open and gets a reply box.** When
+   a BugBot thread is Still valid, unresolved and unanswered by a fix, write its card as
+   `<article class="finding" data-card="…" data-source="bugbot" data-status="valid">` (no
+   `waiting`, Show button `hidden`), so it shows open and counts in the summary. Give it a
+   reply box, placed before its `.gh-thread`:
+   `<div class="post" data-reply-to="<id of the thread's first comment>">` with
+   `<label for="reply-<slug>">Reply in BugBot's thread</label>`, a
+   `<textarea id="reply-<slug>" maxlength="3000">`, and the usual `.post-actions` with the
+   primary button labelled **Reply on thread** and an "Open thread" link to the comment.
+   The draft is my reply to the author, insisting with evidence: say I checked it against
+   the current code and it's real, the concrete case that goes wrong, and the fix, in 2 to
+   5 sentences; polite, no "as BugBot said", no severity labels. The inbox posts it as a
+   reply in that thread, never as a new comment. The same box goes on a person's thread
+   that is Still valid and that the author left unanswered ("Reply in the thread").
+   Fixed, Disagree and resolved BugBot threads get no box and follow the rule below.
+   **Other BugBot cards start collapsed:** write them as
    `<article class="finding waiting" data-card="…" data-source="bugbot">` with
    `<h3 data-wait-label="BugBot">` and the Show button without `hidden`. Collapsed, they keep
    their severity pill so a High BugBot finding still stands out. They open again when a

@@ -60,6 +60,18 @@ def post(repo, number, commit, path, line, start_line, body, env=None):
     raise PostError(refusal)
 
 
+def reply(repo, number, comment_id, body, env=None):
+    """Replies in the review thread that starts with comment_id. Returns {"id", "url", "placed"}."""
+    env = env or review_config.gh_env(review_config.account_for(repo))
+    result = subprocess.run(["gh", "api", f"repos/{repo}/pulls/{number}/comments/{comment_id}/replies", "-X", "POST",
+                             "--input", "-"], input=json.dumps({"body": body}), capture_output=True, text=True,
+                            env=env, timeout=60)
+    if result.returncode != 0:
+        raise PostError((result.stderr or result.stdout).strip())
+    comment = json.loads(result.stdout)
+    return {"id": comment["id"], "url": comment["html_url"], "placed": "reply"}
+
+
 def main():
     args = sys.argv[1:]
     if len(args) not in (5, 6) or not re.fullmatch(r"[^/\s]+/[^/\s]+", args[0]) or not args[1].isdigit() \

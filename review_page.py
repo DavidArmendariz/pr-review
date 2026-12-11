@@ -802,6 +802,11 @@ class Buttons:
             self.sync_quietly(repo, number)
 
     def post(self, repo, number, fields, body):
+        reply_to = fields.get("reply_to", "")
+        if reply_to:
+            if not reply_to.isdigit() or not body:
+                raise ValueError("The reply is missing its thread or text.")
+            return post_comment.reply(repo, number, reply_to, body)["url"]
         commit, line = fields.get("commit", ""), fields.get("line", "")
         if not SHA_RE.match(commit) or not line.isdigit() or not fields.get("path") or not fields.get("box") or not body:
             raise ValueError("The request is missing its commit, path, line, box or text.")

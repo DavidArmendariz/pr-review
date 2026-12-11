@@ -404,11 +404,11 @@
 
   <h2 id="bugbot">Already raised by BugBot <span class="count">1</span></h2>
 
-  <article class="finding waiting" data-card="replay-origin-dropped-on-dispatch" data-source="bugbot">
+  <article class="finding" data-card="replay-origin-dropped-on-dispatch" data-source="bugbot" data-status="valid">
     <header>
       <span class="num">1</span><span class="pill sev-high">High</span><span class="tag">Still valid</span><span class="tag">open</span><span class="tag">also found by /code-review</span>
       <h3 data-wait-label="BugBot">Replay origin dropped on dispatch</h3>
-      <div class="post-actions ask"><button type="button" class="primary" data-ask="send">Go deeper</button><button type="button" data-ask="copy">Copy prompt</button><button type="button" data-ignore>Ignore</button><button type="button" data-expand>Show</button><span class="post-status" role="status"></span></div>
+      <div class="post-actions ask"><button type="button" class="primary" data-ask="send">Go deeper</button><button type="button" data-ask="copy">Copy prompt</button><button type="button" data-ignore>Ignore</button><button type="button" data-expand hidden>Show</button><span class="post-status" role="status"></span></div>
     </header>
     <div class="field plain"><b>In plain words</b><ul>
       <li><strong>What happens:</strong> older replayed events keep that mark inside the event's data, and the new code only looks at the new column, so it misses it.</li>
@@ -432,6 +432,13 @@ attrs[:origin] ||= "replay" if row.payload&amp;.dig("replay")
 Event.new(**attrs)</pre>
       <p>Then, after the rollout, backfill the column in a follow-up migration.</p></div>
     </details>
+    <div class="post" data-reply-to="2000000001">
+      <label for="reply-replay-origin-dropped-on-dispatch">Reply in BugBot's thread</label>
+      <textarea id="reply-replay-origin-dropped-on-dispatch" maxlength="3000">I checked this one against the current code and it's real. Replays queued before the deploy keep their origin inside the payload, and the processor now reads only the new column, so they're recorded as live events.
+
+Reading the origin from the payload when the column is empty would cover them. Could you fix it before merge?</textarea>
+      <div class="post-actions"><button type="button" class="primary" data-act="post">Reply on thread</button><button type="button" data-act="copy">Copy</button><a href="https://github.com/example-org/storefront/pull/1234#discussion_r2000000001" target="_blank" rel="noopener">Open thread</a><span class="post-status" role="status"></span></div>
+    </div>
     <div class="gh-thread" data-thread="bugbot-origin" hidden></div>
   </article>
 
@@ -716,6 +723,16 @@ const Acks = (function () {
 
   function message(box) {
     const text = box.querySelector("textarea").value.trim();
+    if (box.dataset.replyTo) {
+      return [
+        "Post this to GitHub PR " + PR.repo + "#" + PR.number + " as a reply in an existing review thread.",
+        "box: " + box.querySelector("textarea").id,
+        "reply_to: " + box.dataset.replyTo,
+        "Post the text below exactly as written, nothing added.",
+        "---",
+        text,
+      ].join("\n");
+    }
     return [
       "Post this to GitHub PR " + PR.repo + "#" + PR.number + " as an inline review comment.",
       "box: " + box.querySelector("textarea").id,
@@ -739,7 +756,7 @@ const Acks = (function () {
       done(ack) {
         store.set(sentKey(box), ack.url || "1");
         btn.textContent = "Posted";
-        Acks.show(status, "Posted on the PR.", "ok", ack.url);
+        Acks.show(status, box.dataset.replyTo ? "Replied in the thread." : "Posted on the PR.", "ok", ack.url);
       },
       failed(ack) {
         btn.disabled = false;
@@ -768,7 +785,8 @@ const Acks = (function () {
     const area = box.querySelector("textarea");
     try {
       await navigator.clipboard.writeText(area.value);
-      setStatus(box, "Copied. Paste it on the PR at " + box.dataset.path + ":" + box.dataset.line + ".", "ok");
+      setStatus(box, box.dataset.replyTo ? "Copied. Paste it as a reply in the thread."
+        : "Copied. Paste it on the PR at " + box.dataset.path + ":" + box.dataset.line + ".", "ok");
     } catch (error) {
       console.error(error);
       area.focus();
@@ -1102,7 +1120,10 @@ const Acks = (function () {
     const fromBugbot = card.dataset.source === "bugbot";
     const lastIsMineOrBot = !last || last.author === PR.me || isBot(last.author);
     const fixed = card.dataset.status === "fixed";
-    const quiet = fixed || (fromBugbot ? (resolved || lastIsMineOrBot) : mine && (resolved || (last && last.author === PR.me)));
+    // A BugBot finding I confirmed stays open until I've replied in its thread or it's resolved.
+    const confirmed = fromBugbot && card.dataset.status === "valid";
+    const quiet = fixed || (confirmed ? (resolved || (mine && lastIsMineOrBot))
+      : fromBugbot ? (resolved || lastIsMineOrBot) : mine && (resolved || (last && last.author === PR.me)));
     const replied = (fromBugbot || mine) && !resolved && !lastIsMineOrBot;
     card.classList.toggle("replied", Boolean(replied));
     card.querySelector("h3").dataset.waitLabel = fixed ? "Fixed in " + (card.dataset.fixedIn || "a later commit")
