@@ -702,6 +702,80 @@ DEMO = r"""
 """
 
 
+THREAD_REPLY = r"""
+<style>
+  .thread-reply { margin-top: 8px; display: grid; gap: 8px; }
+  .thread-reply textarea { width: 100%; box-sizing: border-box; min-height: 74px; resize: vertical; border-radius: 8px;
+    border: 1px solid var(--line, #2c3330); background: var(--bg, #121514); color: var(--fg, #e4e8e5);
+    font: 13.5px/1.5 -apple-system, "Segoe UI", sans-serif; padding: 9px 11px; }
+  .thread-reply textarea:focus-visible { outline: 2px solid var(--accent, #6cc4ad); outline-offset: 1px; }
+  .thread-reply .bar { display: flex; align-items: center; gap: 10px; }
+  .thread-reply button { font: 500 13px -apple-system, "Segoe UI", sans-serif; border-radius: 8px; padding: 6px 14px; cursor: pointer;
+    border: 1px solid var(--accent, #6cc4ad); background: var(--accent, #6cc4ad); color: var(--bg, #121514); }
+  .thread-reply button:disabled { opacity: .5; cursor: default; }
+  .thread-reply .note { font-size: 13px; color: var(--muted, #98a39d); }
+  .thread-reply .note.err { color: var(--high, #f0706a); } .thread-reply .note.ok { color: var(--ok, #6fc285); }
+  .thread-reply .note a { color: inherit; }
+</style>
+<script>
+(function () {
+  if (!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
+  const NAME = __NAME__;
+  const idOf = container => {
+    const link = container.querySelector('a[href*="#discussion_r"]');
+    const match = link && link.href.match(/#discussion_r(\d+)/);
+    return match ? "c" + match[1] : null;
+  };
+
+  function attach(container) {
+    const thread = idOf(container);
+    const existing = container.nextElementSibling && container.nextElementSibling.classList.contains("thread-reply") ? container.nextElementSibling : null;
+    if (!thread || container.hidden) { if (existing) existing.hidden = true; return; }
+    if (existing) { existing.hidden = false; existing.dataset.thread = thread; return; }
+    const form = document.createElement("div");
+    form.className = "thread-reply";
+    form.dataset.thread = thread;
+    form.innerHTML = '<textarea maxlength="6000" placeholder="Reply in this thread…" aria-label="Reply in this GitHub thread"></textarea>'
+      + '<div class="bar"><button type="button">Reply</button><span class="note" role="status">Posts on GitHub as you. ⌘↵ to send.</span></div>';
+    const area = form.querySelector("textarea");
+    const button = form.querySelector("button");
+    const note = form.querySelector(".note");
+    const say = (text, kind, url) => {
+      note.className = "note" + (kind ? " " + kind : "");
+      note.textContent = text;
+      if (url) { const a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener"; a.textContent = " See it"; note.append(a); }
+    };
+    async function send() {
+      const text = area.value.trim();
+      if (!text) { say("Write the reply first.", "err"); return; }
+      button.disabled = true;
+      say("Posting…");
+      try {
+        const res = await fetch("/api/page/" + encodeURIComponent(NAME) + "/reply", { method: "POST",
+          headers: { "Content-Type": "application/json", "X-PR-Review": "1" }, body: JSON.stringify({ thread: form.dataset.thread, text }) });
+        const body = await res.json();
+        if (!res.ok) throw new Error(body.error || "it couldn't be posted");
+        area.value = "";
+        say("Replied.", "ok", body.url);
+      } catch (error) {
+        console.error(error);
+        say("Not posted: " + error.message, "err");
+      }
+      button.disabled = false;
+    }
+    button.addEventListener("click", send);
+    area.addEventListener("keydown", event => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter") send(); });
+    container.after(form);
+  }
+
+  const scan = () => document.querySelectorAll(".gh-thread").forEach(attach);
+  scan();
+  setInterval(scan, 1500);
+})();
+</script>
+"""
+
+
 def demo_info(name):
     """What the demo run left for this page, or None."""
     path = review_config.REVIEWS_DIR / f"{name}.demo.json"
@@ -724,7 +798,7 @@ def render(name):
         page = None
     if page:
         key = json.dumps(f"{page[0]}#{page[1]}").replace("<", "\\u003c")
-        tools = LEAN + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name))
+        tools = LEAN + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key) + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name))
         end = html.lower().rfind("</body>")
         html = html[:end] + tools + html[end:] if end >= 0 else html + tools
     if html.lstrip()[:9].lower() == "<!doctype":

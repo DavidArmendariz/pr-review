@@ -55,7 +55,7 @@ STYLE_MAX_CHARS = 20000
 GH_CACHE = {}
 GH_CACHE_LOCK = threading.Lock()
 GH_CACHE_SECONDS = 30 * 60
-PAGE_API_RE = re.compile(r"^/api/page/([A-Za-z0-9_.-]+)/(db|set|delete|message|ask|chat-clear)$")
+PAGE_API_RE = re.compile(r"^/api/page/([A-Za-z0-9_.-]+)/(db|set|delete|message|ask|chat-clear|reply)$")
 PAGE_COLLECTIONS = ("requests", "threads", "ignored")
 DOC_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,120}$")
 
@@ -604,6 +604,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, {"error": str(error)})
         return self.send(200, {"settings": settings})
 
+    def thread_reply(self, name, thread, text):
+        """Replies in a GitHub thread this page follows, as the account that owns the repo."""
+        if not re.fullmatch(r"c\d+", thread) or thread not in page_db.load(name)["collections"].get("threads", {}):
+            return self.send(400, {"error": "that thread isn't on this page"})
+        if not text or len(text) > 6000:
+            return self.send(400, {"error": "write a reply of at most 6000 characters"})
+        repo, number = review_page.meta(name)
+        try:
+            posted = review_page.post_comment.reply(repo, number, thread[1:], text)
+        except (review_page.post_comment.PostError, review_config.UnknownRepoError) as error:
+            return self.send(502, {"error": str(error).strip().splitlines()[-1][:300]})
+        BUTTONS.sync_quietly(repo, number)
+        with GH_CACHE_LOCK:
+            GH_CACHE.clear()
+        self.send(200, {"ok": True, "url": posted["url"], **review_page.snapshot(name)})
+
     def page_post(self, name, action, body):
         try:
             review_page.source(name)
@@ -619,6 +635,8 @@ class Handler(BaseHTTPRequestHandler):
                 except chat.ChatError as error:
                     return self.send(409, {"error": str(error)})
                 return self.send(200, review_page.snapshot(name))
+            if action == "reply":
+                return self.thread_reply(name, str(body.get("thread", "")), str(body.get("text", "")).strip())
             collection, doc_id = body.get("collection"), str(body.get("id", ""))
             if collection not in PAGE_COLLECTIONS or not DOC_ID_RE.match(doc_id):
                 return self.send(400, {"error": "bad collection or id"})
