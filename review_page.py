@@ -986,8 +986,20 @@ def demo_info(name):
     return info
 
 
+def reference_styles():
+    """The reference page's fonts and stylesheet, for a page whose reviewer left them out."""
+    text = (SKILL_DIR / "reference-page.html").read_text()
+    fonts = re.search(r'<link rel="stylesheet"[^>]*>', text)
+    style = re.search(r"^<style>$.*?^</style>$", text, re.S | re.M)
+    return (fonts.group(0) if fonts else "") + (style.group(0) if style else "")
+
+
 def render(name):
     html = source(name).read_text()
+    if "--surface:" not in html:
+        body = re.search(r"<body[^>]*>", html, re.I)
+        cut = body.end() if body else 0
+        html = html[:cut] + reference_styles() + html[cut:]
     shim = SHIM.replace("__NAME__", json.dumps(name))
     try:
         page = meta(name)

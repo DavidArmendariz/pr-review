@@ -225,7 +225,7 @@ rewrite them in this shape). Write `commit` after the page file is saved. Then, 
 inbox treats a `checked_at` later than the run's start as "the run finished".
 Title: `PR <number> review`.
 
-**Building the page.** Start from `<skill dir>/reference-page.html`, a
+**Building the page.** Copy `<skill dir>/reference-page.html` whole and edit the copy: its `<title>`, font link and `<style>` block stay, since a page without them shows unstyled. Start from `<skill dir>/reference-page.html`, a
 complete working review page (a fictional example PR), never from scratch or memory:
 1. Copy it to `<reviews_dir>/<repo-name>-<number>.html`.
 2. Keep its `<style>` and every `<script>` IIFE unchanged; they are the working versions of
