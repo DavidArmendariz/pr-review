@@ -144,6 +144,7 @@
   article.finding.waiting header h3 { flex: 1 1 auto; font-size: 14px; }
   article.finding.waiting header .ask { flex: 0 0 auto; margin-top: 0; }
   article.finding.waiting[data-source="bugbot"] header .pill { display: inline; }
+  article.finding.waiting[data-source="bugbot"] header .pill + .tag { display: inline; }
   article.finding.replied header h3::after { content: " · new reply"; color: var(--med); font-weight: 600; font-size: 13px; }
   article.finding.ignored { opacity: .65; padding-block: 10px; }
   article.finding.ignored > :not(header) { display: none; }

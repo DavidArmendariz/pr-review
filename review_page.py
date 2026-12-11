@@ -534,6 +534,7 @@ LEAN = r"""
   details.lean-background[open] > summary::before { content: "▾  "; }
   details.lean-background > summary .hint { color: var(--muted, #98a39d); font-weight: 400; margin-left: 6px; }
   details.lean-background[open] { padding-bottom: 14px; }
+  article.finding.waiting[data-source="bugbot"] header .pill + .tag { display: inline; }
   article.finding.folded:not(.waiting):not(.ignored) > :not(header) { display: none; }
   article.finding.folded:not(.waiting):not(.ignored) header .ask { display: none; }
   article.finding.folded:not(.waiting):not(.ignored) { padding-block: 12px; }
