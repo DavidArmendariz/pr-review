@@ -629,7 +629,8 @@ class Handler(BaseHTTPRequestHandler):
             if action in ("ask", "chat-clear"):
                 try:
                     if action == "ask":
-                        CHAT.ask(name, str(body.get("question", "")), str(body.get("reviewer", "")))
+                        CHAT.ask(name, str(body.get("question", "")), str(body.get("reviewer", "")),
+                                 str(body.get("review_text", "")))
                     else:
                         CHAT.clear(name)
                 except chat.ChatError as error:

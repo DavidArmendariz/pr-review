@@ -19,6 +19,7 @@ COLLECTION = "chat"
 MAX_QUESTION = 4000
 HISTORY_TURNS = 10
 HISTORY_CHARS = 2500
+REVIEW_TEXT_CHARS = 4000
 
 
 class ChatError(Exception):
@@ -41,7 +42,7 @@ def messages(name):
     return [{"id": key, **docs[key]} for key in sorted(docs)]
 
 
-def prompt_for(repo, number, commit, page_file, history, question):
+def prompt_for(repo, number, commit, page_file, history, question, review_text=""):
     lines = [
         f"You are answering my questions about GitHub pull request https://github.com/{repo}/pull/{number}.",
         f"The working directory is a checkout of {repo}. I reviewed commit {commit}: read the code as it is there "
@@ -56,6 +57,13 @@ def prompt_for(repo, number, commit, page_file, history, question):
     style = review_config.STYLE_FILE
     if style.is_file() and style.read_text().strip():
         lines.append(f"My review preferences are in {style}; read it and match its voice and what I care about.")
+    if review_text:
+        lines.append("\nThe review comment I'm about to submit on GitHub with my verdict is, between the lines:\n---\n"
+                     f"{review_text[:REVIEW_TEXT_CHARS]}\n---")
+        lines.append("If what you find changes what that comment should say (a finding turns out wrong, more or less "
+                     "serious, already handled, or there is a new one), end your answer with the heading "
+                     "**Updated review comment** followed by one fenced code block holding the full new comment: my "
+                     "voice, the same format, no em dashes. If nothing in it needs to change, leave that section out.")
     if history:
         lines.append("\nThe conversation so far:")
         for message in history[-HISTORY_TURNS:]:
@@ -80,7 +88,7 @@ class Chat:
                         **{k: v for k, v in message.items() if k != "id"}, "state": "failed",
                         "text": "The inbox restarted before this answer finished. Ask again."})
 
-    def ask(self, name, question, reviewer):
+    def ask(self, name, question, reviewer, review_text=""):
         question = question.strip()
         if not question or len(question) > MAX_QUESTION:
             raise ChatError(f"a question must be 1 to {MAX_QUESTION} characters")
@@ -105,7 +113,7 @@ class Chat:
             pending = {"role": "assistant", "text": "", "at": now, "reviewer": reviewer, "label": label,
                        "state": "pending"}
             page_db.set_doc(name, COLLECTION, answer_id, pending)
-        prompt = prompt_for(repo, number, commit, review_page.source(name), history, question)
+        prompt = prompt_for(repo, number, commit, review_page.source(name), history, question, review_text.strip())
         env = self.env_for(account)
         threading.Thread(target=self.answer, args=(name, answer_id, pending, reviewer, prompt, checkout, env),
                          daemon=True).start()

@@ -460,7 +460,8 @@ CHAT_WIDGET = r"""
     showError("");
     send.disabled = true;
     try {
-      await post("ask", { question, reviewer: select.value });
+      const reviewArea = document.getElementById("review-body");
+      await post("ask", { question, reviewer: select.value, review_text: reviewArea ? reviewArea.value : "" });
       input.value = "";
       input.style.height = "";
     } catch (error) {
@@ -470,8 +471,90 @@ CHAT_WIDGET = r"""
     }
   }
 
+  // The fenced block that follows a heading in an answer, e.g. "Draft reply" or "Updated review comment".
+  function blockAfter(text, heading) {
+    const match = String(text || "").match(new RegExp(heading + "[^\\n]*\\n+\\s*```[a-z]*\\n([\\s\\S]*?)```", "i"));
+    return match ? match[1].trim() : "";
+  }
+
+  // An answer that changes the picture also rewrites the review comment under the verdict, with an undo.
+  const DRAFT_KEY = "review-draft:" + NAME + ":" + (typeof REVIEW !== "undefined" ? REVIEW.commit : "");
+  function reviewNote(html) {
+    const box = document.querySelector(".review-box");
+    if (!box) return null;
+    let note = box.querySelector(".chat-update");
+    if (!note) {
+      note = document.createElement("div");
+      note.className = "chat-update";
+      note.style.cssText = "font-size:13px;margin:6px 0;color:var(--med,#e0a84a)";
+      const area = box.querySelector("textarea");
+      area ? area.after(note) : box.prepend(note);
+    }
+    note.innerHTML = html;
+    note.hidden = !html;
+    return note;
+  }
+  function applyReviewDraft(draft, announce) {
+    const area = document.getElementById("review-body");
+    if (!area || !draft || draft.undone) return;
+    if (area.value !== draft.text) area.value = draft.text;
+    const note = reviewNote('Updated from the chat. Read it before you submit. <a href="#" data-undo>Undo</a>');
+    note.querySelector("[data-undo]").addEventListener("click", event => {
+      event.preventDefault();
+      area.value = draft.previous;
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, undone: true }));
+      reviewNote("");
+    });
+    if (announce) area.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  let loadedOnce = false;
+  function watchReviewDraft() {
+    const area = document.getElementById("review-body");
+    if (!area) return;
+    let stored = null;
+    try { stored = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); } catch (error) { console.error(error); }
+    const answered = messages.filter(m => m.role !== "user" && m.state !== "pending" && m.state !== "failed");
+    const latest = answered.reverse().find(m => blockAfter(m.text, "Updated review comment"));
+    if (latest && (!stored || stored.id !== latest.id)) {
+      const first = !loadedOnce;
+      stored = { id: latest.id, text: blockAfter(latest.text, "Updated review comment"), previous: area.value };
+      try { localStorage.setItem(DRAFT_KEY, JSON.stringify(stored)); } catch (error) { console.error(error); }
+      applyReviewDraft(stored, !first);
+    } else if (stored && !stored.undone && !loadedOnce && (area.value === stored.previous || area.value === stored.text)) {
+      // A reload shows the page's original text again: put the accepted update back. Later edits of mine are kept.
+      applyReviewDraft(stored, false);
+    }
+    loadedOnce = true;
+  }
+
+  // Go deeper answers in the chat instead of starting a background session.
+  document.addEventListener("click", event => {
+    const button = event.target.closest('[data-ask="send"]');
+    if (!button) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const card = button.closest("article.finding");
+    const text = el => (el ? el.textContent.trim().replace(/\s+/g, " ") : "");
+    const status = card.querySelector("header .post-status");
+    const tags = [...card.querySelectorAll("header .pill, header .tag")].map(text).join(", ");
+    const where = card.querySelector("a.path");
+    const question = [
+      'Go deeper on the finding "' + text(card.querySelector("h3")) + '"' + (tags ? " (" + tags + ")" : "") + ".",
+      where ? "Where: " + text(where) : "",
+      "Summary on the page: " + [...card.querySelectorAll(".field.plain li")].map(text).join(" "),
+      "Verify it against the code at the reviewed commit and on the base branch before explaining. Then, in plain words with short sections: how this part works today, what the PR changes, a step-by-step example of it going wrong, whether the finding is real and how serious, and the fix with code.",
+    ].filter(Boolean).join("\n");
+    window.prChat.ask(question).then(() => {
+      if (status) { status.textContent = "Answering in the chat."; status.className = "post-status ok"; }
+    }).catch(error => {
+      console.error(error);
+      if (status) { status.textContent = "Not asked: " + error.message; status.className = "post-status err"; }
+    });
+  }, true);
+
   // For other widgets on the page (the thread reply box asks through the chat).
   window.prChat = {
+    blockAfter,
     busy: () => send.disabled,
     messages: () => messages,
     async ask(question) {
@@ -514,6 +597,7 @@ CHAT_WIDGET = r"""
   window.claude.use("db").then(db => db.collection("chat").onSnapshot(snapshot => {
     messages = snapshot.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.id < b.id ? -1 : 1);
     render();
+    watchReviewDraft();
   })).catch(error => console.error(error));
   render();
   if (sessionStorage.getItem(OPEN_KEY)) setOpen(true);
@@ -796,8 +880,7 @@ THREAD_REPLY = r"""
         clearInterval(timer);
         check.disabled = false;
         if (last.state === "failed") { say("The AI couldn't answer. See the chat.", "err"); return; }
-        const blocks = [...String(last.text || "").matchAll(/```[a-z]*\n([\s\S]*?)```/g)];
-        const draft = blocks.length ? blocks[blocks.length - 1][1].trim() : "";
+        const draft = window.prChat.blockAfter(last.text, "Draft reply");
         if (draft && !area.value.trim()) { area.value = draft; say("Draft from the AI. Read its reasoning in the chat and edit before you send.", "ok"); }
         else say(draft ? "The AI answered in the chat. Your text here was kept." : "The AI answered in the chat.", "ok");
       }, 1500);

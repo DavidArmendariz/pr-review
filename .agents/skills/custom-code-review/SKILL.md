@@ -370,9 +370,11 @@ first sentence must stand alone.
    the same slug for the same finding so its ignore carries over; leave ignored findings out
    of the verdict and the review box summary, and say so in the verdict ("2 findings you
    ignored aren't counted").
-   **Go deeper** sends a go-deeper prompt about that finding to the review inbox, which
-   starts a background session for it (step 8); the card updates when that session is
-   done. **Copy prompt** copies the same prompt for pasting into Claude Code. Its script
+   **Go deeper** asks about that finding in the page's chat (the inbox routes the button
+   there), so the answer arrives in the chat panel and the card itself isn't rewritten;
+   step 8's `requests` mode stays for pages opened without the chat. When a chat answer
+   changes what my review comment should say, the inbox puts the new text in the review
+   box with an Undo. **Copy prompt** copies the same prompt for pasting into Claude Code. Its script
    and the `.ask` CSS come with `reference-page.html` and read `REVIEW`. It
    reads each card's `h3`, `header .pill/.tag`, first `a.path` and the In plain words list.
    **Only cards in "New (from /code-review)"** also get a **Post to PR box** (step 7):
