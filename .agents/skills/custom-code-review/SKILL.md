@@ -352,7 +352,14 @@ first sentence must stand alone.
    5 sentences; polite, no "as BugBot said", no severity labels. The inbox posts it as a
    reply in that thread, never as a new comment. The same box goes on a person's thread
    that is Still valid and that the author left unanswered ("Reply in the thread").
-   Fixed, Disagree and resolved BugBot threads get no box and follow the rule below.
+   **A thread you Disagree with also gets the reply box**, so I can tell the author it's
+   safe to dismiss. Its draft says I checked it and don't think it's a bug, the reason in
+   one or two sentences with the code that shows it, and that it can be resolved. Its In
+   plain words box uses these three bullets instead of the usual ones: **What BugBot says**
+   (or **What <name> says**), **Why I disagree** (the reason itself, with the example's
+   numbers, never only "no change needed"), and **What their fix would do**. The card
+   still starts collapsed as below.
+   Fixed and resolved threads get no box.
    **Other BugBot cards start collapsed:** write them as
    `<article class="finding waiting" data-card="…" data-source="bugbot">` with
    `<h3 data-wait-label="BugBot">` and the Show button without `hidden`. Collapsed, they keep
