@@ -495,6 +495,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/api/prs":
             return self.send(200, inbox(fresh=parse_qs(urlparse(self.path).query).get("fresh") == ["1"]))
+        if path in ("/favicon.svg", "/favicon.ico"):
+            return self.send(200, (HERE / "favicon.svg").read_bytes(), "image/svg+xml")
         if path == "/notifications":
             return self.send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/settings":

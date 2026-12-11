@@ -946,6 +946,7 @@ THREAD_REPLY = r"""
 
 
 THEME = r"""
+<script>(() => { const l = document.createElement("link"); l.rel = "icon"; l.type = "image/svg+xml"; l.href = "/favicon.svg"; document.head.append(l); })();</script>
 <style>
   /* The inbox's look, so review pages and the inbox read as one tool. */
   :root:root:root {
