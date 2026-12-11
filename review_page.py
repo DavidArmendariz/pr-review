@@ -997,8 +997,9 @@ def reference_styles():
 def render(name):
     html = source(name).read_text()
     if "--surface:" not in html:
-        body = re.search(r"<body[^>]*>", html, re.I)
-        cut = body.end() if body else 0
+        # After the page's own reset styles, or their plain white body would win.
+        cut = html.lower().rfind("</style>")
+        cut = cut + len("</style>") if cut >= 0 else 0
         html = html[:cut] + reference_styles() + html[cut:]
     shim = SHIM.replace("__NAME__", json.dumps(name))
     try:
@@ -1007,6 +1008,8 @@ def render(name):
         page = None
     if page:
         key = json.dumps(f"{page[0]}#{page[1]}").replace("<", "\\u003c")
+        if "<title" not in html.lower():
+            html = html.replace("</style>", f"</style><title>PR {page[1]} review</title>", 1)
         tools = THEME + LEAN + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key) + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name))
         end = html.lower().rfind("</body>")
         html = html[:end] + tools + html[end:] if end >= 0 else html + tools
