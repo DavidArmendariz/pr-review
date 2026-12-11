@@ -410,7 +410,9 @@ a voice explaining each move. The page's `section.video` (from `reference-page.h
 it once it exists.
 
 1. **Scene:** write `<reviews_dir>/<repo-name>-<n>.scene.html`: an HTML fragment (a
-   `<style>`, the markup, a `<script>`) for a 1600x900 frame, dark background, bottom 140px
+   `<style>`, the markup, a `<script>`) for a 1600x900 frame, dark background (`#111418`,
+   boxes `#1a1e24` with `#2a3039` borders, text `#e6e9ee`, accent `#6c9cf0`, the inbox's
+   colours), bottom 140px
    left empty for the caption bar the renderer adds. **Keep it simple enough to read at a
    glance:**
    - **At most 5 boxes.** Merge or drop parts until it fits; the video tells the story,

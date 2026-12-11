@@ -327,10 +327,10 @@ TOOLS = r"""
 CHAT_WIDGET = r"""
 <div id="pr-chat">
   <style>
-    #pr-chat { --c-bg: #161a19; --c-panel: #1b201e; --c-line: #2f3633; --c-text: #e2e7e4; --c-muted: #8d9893;
-      --c-accent: #62c29f; --c-me: #24423a; --c-bad: #f0706a; font: 14px/1.5 -apple-system, "Segoe UI", sans-serif; }
+    #pr-chat { --c-bg: #111418; --c-panel: #1a1e24; --c-line: #2a3039; --c-text: #e6e9ee; --c-muted: #93a0b0;
+      --c-accent: #6c9cf0; --c-me: #1f3355; --c-bad: #f0706a; font: 14px/1.5 -apple-system, "Segoe UI", sans-serif; }
     #pr-chat .fab { position: fixed; right: 22px; bottom: 22px; z-index: 60; width: 54px; height: 54px; border-radius: 50%;
-      border: none; background: var(--c-accent); color: #0d1714; cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,.4);
+      border: none; background: var(--c-accent); color: #0d1320; cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,.4);
       display: grid; place-items: center; }
     #pr-chat .fab:hover { filter: brightness(1.08); }
     #pr-chat .fab .dot { position: absolute; top: 4px; right: 4px; width: 12px; height: 12px; border-radius: 50%;
@@ -555,6 +555,7 @@ CHAT_WIDGET = r"""
   // For other widgets on the page (the thread reply box asks through the chat).
   window.prChat = {
     blockAfter,
+    markdown: text => (window.marked ? markdown(text) : null),
     busy: () => send.disabled,
     messages: () => messages,
     async ask(question) {
@@ -812,6 +813,17 @@ DEMO = r"""
 
 THREAD_REPLY = r"""
 <style>
+  .gh-comment .gh-body.md { white-space: normal; }
+  .gh-body.md > :first-child { margin-top: 0; } .gh-body.md > :last-child { margin-bottom: 0; }
+  .gh-body.md p, .gh-body.md ul, .gh-body.md ol, .gh-body.md pre, .gh-body.md blockquote { margin: 0 0 8px; }
+  .gh-body.md ul, .gh-body.md ol { padding-left: 22px; }
+  .gh-body.md p, .gh-body.md li { max-width: none; }
+  .gh-body.md code { font: 12.5px var(--mono, ui-monospace, Menlo, monospace); background: var(--code-bg, #20252d); padding: 1px 5px; border-radius: 5px; }
+  .gh-body.md pre { background: var(--code-bg, #20252d); padding: 10px 12px; border-radius: 8px; overflow-x: auto; }
+  .gh-body.md pre code { background: none; padding: 0; }
+  .gh-body.md blockquote { border-left: 3px solid var(--line, #2a3039); padding-left: 10px; color: var(--muted, #93a0b0); }
+  .gh-body.md h1, .gh-body.md h2, .gh-body.md h3 { font-size: 14px; margin: 0 0 6px; text-transform: none; letter-spacing: 0; color: var(--fg, #e6e9ee); }
+  .gh-body.md a { color: var(--accent, #6c9cf0); }
   .thread-reply { margin-top: 8px; display: grid; gap: 8px; }
   .thread-reply textarea { width: 100%; box-sizing: border-box; min-height: 74px; resize: vertical; border-radius: 8px;
     border: 1px solid var(--line, #2c3330); background: var(--bg, #121514); color: var(--fg, #e4e8e5);
@@ -914,11 +926,49 @@ THREAD_REPLY = r"""
     container.after(form);
   }
 
-  const scan = () => document.querySelectorAll(".gh-thread").forEach(attach);
+  // GitHub comments are Markdown: show them rendered, through the chat's sanitizing renderer.
+  function renderBodies() {
+    if (!window.prChat) return;
+    document.querySelectorAll(".gh-thread .gh-body:not([data-md])").forEach(body => {
+      const html = window.prChat.markdown(body.textContent);
+      if (html === null) return;
+      body.dataset.md = "1";
+      body.classList.add("md");
+      body.innerHTML = html;
+    });
+  }
+  const scan = () => { document.querySelectorAll(".gh-thread").forEach(attach); renderBodies(); };
   scan();
   setInterval(scan, 1500);
 })();
 </script>
+"""
+
+
+THEME = r"""
+<style>
+  /* The inbox's look, so review pages and the inbox read as one tool. */
+  :root:root:root {
+    --bg: #f6f7f9; --surface: #ffffff; --fg: #1b1f24; --muted: #5f6b7a; --line: #e2e6eb;
+    --accent: #2f6fde; --code-bg: #eef1f5;
+    --core: #e3ecf8; --core-line: #4a6fa5; --new: #e3ecfb; --new-line: #2f6fde; --host: #eef1f5;
+    --high: #c8352b; --high-bg: #fbe9e7; --med: #b8740b; --med-bg: #fdf1dc; --low: #5f6b7a; --low-bg: #eef1f5;
+    --ok: #3c7a4a;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) { :root:root:root:not([data-theme="light"]) {
+    --bg: #111418; --surface: #1a1e24; --fg: #e6e9ee; --muted: #93a0b0; --line: #2a3039;
+    --accent: #6c9cf0; --code-bg: #20252d;
+    --core: #1d2a3d; --core-line: #7fa3d9; --new: #16283f; --new-line: #6c9cf0; --host: #222831;
+    --high: #f0706a; --high-bg: #3a2020; --med: #e0a84a; --med-bg: #352a16; --low: #a3adba; --low-bg: #242a33;
+    --ok: #6fc285; } }
+  :root:root:root[data-theme="dark"] {
+    --bg: #111418; --surface: #1a1e24; --fg: #e6e9ee; --muted: #93a0b0; --line: #2a3039;
+    --accent: #6c9cf0; --code-bg: #20252d;
+    --core: #1d2a3d; --core-line: #7fa3d9; --new: #16283f; --new-line: #6c9cf0; --host: #222831;
+    --high: #f0706a; --high-bg: #3a2020; --med: #e0a84a; --med-bg: #352a16; --low: #a3adba; --low-bg: #242a33;
+    --ok: #6fc285; }
+</style>
 """
 
 
@@ -944,7 +994,7 @@ def render(name):
         page = None
     if page:
         key = json.dumps(f"{page[0]}#{page[1]}").replace("<", "\\u003c")
-        tools = LEAN + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key) + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name))
+        tools = THEME + LEAN + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key) + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name))
         end = html.lower().rfind("</body>")
         html = html[:end] + tools + html[end:] if end >= 0 else html + tools
     if html.lstrip()[:9].lower() == "<!doctype":
