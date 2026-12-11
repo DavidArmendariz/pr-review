@@ -68,6 +68,8 @@
   .reply-text { margin: 4px 0; color: var(--text); font-size: 13.5px; line-height: 1.45; white-space: normal; }
   a.replied { color: var(--warn, #e0a84a); font-weight: 600; text-decoration: none; }
   #replies { margin-bottom: 22px; }
+  .replies-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 24px 0 8px; }
+  .replies-head h2 { margin: 0; }
   a.bell { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 30px;
     border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
   a.bell:hover, a.bell.here { border-color: var(--accent); color: var(--accent); }
@@ -217,7 +219,8 @@ function repliesBlock() {
     </div>
   </div>`;
   return `<section id="replies">
-    <h2>Replies to your comments <span class="count">${unread.length}</span></h2>
+    <div class="replies-head"><h2>Replies to your comments <span class="count">${unread.length}</span></h2>
+      ${unread.length ? '<button data-seen-all>Mark all as read</button>' : ""}</div>
     ${unread.length ? unread.map(r => item(r, false)).join("") : '<div class="empty">Nothing new.</div>'}
     ${read.length ? `<details><summary><h2>Read (${read.length})</h2></summary>${read.map(r => item(r, true)).join("")}</details>` : ""}
   </section>`;
@@ -294,16 +297,35 @@ function render() {
   document.getElementById("list").innerHTML = NOTIFICATIONS ? repliesBlock() : accountsData.map(accountBlock).join("");
 }
 
+const LAST_KEY = "pr-review:last-inbox";
+
+function show(body, at) {
+  accountsData = body.accounts || [];
+  reviewerChoices = body.reviewers || reviewerChoices;
+  prs = accountsData.flatMap(a => a.prs);
+  mine = accountsData.flatMap(a => a.mine);
+  document.getElementById("status").textContent = `updated ${new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+}
+
+// Coming back from a review page shows the last list at once; the fresh one replaces it when it arrives.
+function showLast() {
+  try {
+    const last = JSON.parse(localStorage.getItem(LAST_KEY) || "null");
+    if (!last || !last.body) return;
+    show(last.body, last.at);
+    render();
+  } catch (error) {
+    console.error(error);
+  }
+}
+
 async function load(fresh = false) {
   try {
     const res = await fetch(fresh ? "/api/prs?fresh=1" : "/api/prs");
     const body = await res.json();
     if (!res.ok) throw new Error(body.error);
-    accountsData = body.accounts || [];
-    reviewerChoices = body.reviewers || reviewerChoices;
-    prs = accountsData.flatMap(a => a.prs);
-    mine = accountsData.flatMap(a => a.mine);
-    document.getElementById("status").textContent = `updated ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+    show(body, Date.now());
+    try { localStorage.setItem(LAST_KEY, JSON.stringify({ at: Date.now(), body })); } catch (error) { console.error(error); }
   } catch (error) {
     console.error(error);
     document.getElementById("status").innerHTML = `<span class="error">${esc(error.message)}</span>`;
@@ -357,6 +379,11 @@ async function generate(pr, button) {
 document.addEventListener("click", async event => {
   const target = event.target.closest("button, code[data-copy]");
   if (!target) return;
+  if (target.dataset.seenAll !== undefined) {
+    prs.flatMap(p => p.replies || []).forEach(r => seenReplies.add(r.url));
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seenReplies].slice(-500))); } catch (error) { console.error(error); }
+    render();
+  }
   if (target.dataset.seen) {
     seenReplies.has(target.dataset.seen) ? seenReplies.delete(target.dataset.seen) : seenReplies.add(target.dataset.seen);
     try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seenReplies].slice(-500))); } catch (error) { console.error(error); }
@@ -385,6 +412,7 @@ document.addEventListener("toggle", event => {
   if (id) toggled.set(id, event.target.open);
 }, true);
 document.getElementById("refresh").onclick = () => load(true);
+showLast();
 load();
 </script>
 </body>

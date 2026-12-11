@@ -470,6 +470,18 @@ CHAT_WIDGET = r"""
     }
   }
 
+  // For other widgets on the page (the thread reply box asks through the chat).
+  window.prChat = {
+    busy: () => send.disabled,
+    messages: () => messages,
+    async ask(question) {
+      setOpen(true);
+      if (send.disabled) throw new Error("the chat is still answering another question");
+      input.value = question;
+      await ask();
+    },
+  };
+
   function setOpen(open) {
     root.classList.toggle("open", open);
     sessionStorage.setItem(OPEN_KEY, open ? "1" : "");
@@ -725,6 +737,8 @@ THREAD_REPLY = r"""
   .thread-reply button { font: 500 13px -apple-system, "Segoe UI", sans-serif; border-radius: 8px; padding: 6px 14px; cursor: pointer;
     border: 1px solid var(--accent, #6cc4ad); background: var(--accent, #6cc4ad); color: var(--bg, #121514); }
   .thread-reply button:disabled { opacity: .5; cursor: default; }
+  .thread-reply button.quiet { background: transparent; color: var(--fg, #e4e8e5); border-color: var(--line, #2c3330); }
+  .thread-reply button.quiet:hover { border-color: var(--accent, #6cc4ad); color: var(--accent, #6cc4ad); }
   .thread-reply .note { font-size: 13px; color: var(--muted, #98a39d); }
   .thread-reply .note.err { color: var(--high, #f0706a); } .thread-reply .note.ok { color: var(--ok, #6fc285); }
   .thread-reply .note a { color: inherit; }
@@ -748,9 +762,46 @@ THREAD_REPLY = r"""
     form.className = "thread-reply";
     form.dataset.thread = thread;
     form.innerHTML = '<textarea maxlength="6000" placeholder="Reply in this thread…" aria-label="Reply in this GitHub thread"></textarea>'
-      + '<div class="bar"><button type="button">Reply</button><span class="note" role="status">Posts on GitHub as you. ⌘↵ to send.</span></div>';
+      + '<div class="bar"><button type="button" data-send>Reply</button><button type="button" class="quiet" data-check title="The AI reads this thread and the code, says who is right, and drafts your reply here">Check with AI</button><span class="note" role="status">Posts on GitHub as you. ⌘↵ to send.</span></div>';
     const area = form.querySelector("textarea");
-    const button = form.querySelector("button");
+    const button = form.querySelector("[data-send]");
+    const check = form.querySelector("[data-check]");
+    check.addEventListener("click", async () => {
+      if (!window.prChat) { say("The chat isn't available on this page.", "err"); return; }
+      const comments = [...container.querySelectorAll(".gh-comment")].map(c =>
+        (c.querySelector(".gh-meta b")?.textContent === "you" ? "Me" : c.querySelector(".gh-meta b")?.textContent || "Someone") + ": " + (c.querySelector(".gh-body")?.textContent || "").trim());
+      const link = container.querySelector('a[href*="#discussion_r"]');
+      const card = container.closest("article.finding");
+      const question = [
+        "Review this GitHub review thread" + (card ? ' on the finding "' + card.querySelector("h3").textContent.trim() + '"' : "") + " (" + (link ? link.href : "") + ").",
+        "Check every claim in the last comment against the code at the reviewed commit; don't take either side on trust.",
+        "", "The thread:", ...comments, "",
+        "Answer in this order: 1) **Who is right**, in one or two sentences, with the code that shows it. 2) **What I should do**: insist, accept, or a middle ground, and why. 3) Under the heading **Draft reply**, the reply I could post, in one fenced code block: 2 to 5 sentences, polite and direct, no em dashes.",
+      ].join("\n");
+      const before = window.prChat.messages().length;
+      check.disabled = true;
+      say("Asking the AI. The answer appears in the chat, and its draft lands here.");
+      try {
+        await window.prChat.ask(question);
+      } catch (error) {
+        console.error(error);
+        say("Not asked: " + error.message, "err");
+        check.disabled = false;
+        return;
+      }
+      const timer = setInterval(() => {
+        const all = window.prChat.messages();
+        const last = all[all.length - 1];
+        if (all.length <= before || !last || last.role === "user" || last.state === "pending") return;
+        clearInterval(timer);
+        check.disabled = false;
+        if (last.state === "failed") { say("The AI couldn't answer. See the chat.", "err"); return; }
+        const blocks = [...String(last.text || "").matchAll(/```[a-z]*\n([\s\S]*?)```/g)];
+        const draft = blocks.length ? blocks[blocks.length - 1][1].trim() : "";
+        if (draft && !area.value.trim()) { area.value = draft; say("Draft from the AI. Read its reasoning in the chat and edit before you send.", "ok"); }
+        else say(draft ? "The AI answered in the chat. Your text here was kept." : "The AI answered in the chat.", "ok");
+      }, 1500);
+    });
     const note = form.querySelector(".note");
     const say = (text, kind, url) => {
       note.className = "note" + (kind ? " " + kind : "");
