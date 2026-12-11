@@ -55,7 +55,9 @@
   .row.stacked .main { width: 100%; }
   .row.stacked .title { white-space: normal; }
   .row.stacked .actions { max-width: none; justify-content: flex-start; border-top: 1px solid var(--border); padding-top: 8px; }
-  .row.stacked .actions [data-done], .row.stacked .actions .push-right { margin-left: auto; }
+  .row.stacked .actions .notes, .row.stacked .actions .push-right { margin-left: auto; }
+  .row.stacked .actions .notes { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+  .row.stacked .actions .notes .sep { color: var(--muted); }
   .group { display: inline-flex; gap: 4px; align-items: center; }
   select { font: inherit; font-size: 12.5px; border: 1px solid var(--border); background: var(--card); color: var(--text);
     border-radius: 6px; padding: 3px 6px; max-width: 190px; cursor: pointer; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2393a0b0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 7px center; padding-right: 24px; }
@@ -147,10 +149,6 @@ function runningLine(pr) {
 function reviewActions(pr) {
   const parts = [];
   if (pr.reviewUrl) parts.push(`<a class="btn" href="${esc(pr.reviewUrl)}" target="_blank" rel="noopener">Review page</a>`);
-  if (pr.reviewUrl && pr.commitsSinceReview > 0 && !pr.generating) {
-    const n = pr.commitsSinceReview;
-    parts.push(`<span class="stale" title="Reviewed at ${esc((pr.reviewedCommit || "").slice(0, 7))}">${n} new commit${n === 1 ? "" : "s"} since review</span>`);
-  }
   if (pr.generating) {
     // The running line sits under the title (see row), where it has room.
   } else if (pr.canGenerate && pr.reviewUrl) {
@@ -172,8 +170,13 @@ function row(pr) {
   if (pr.approvals) status.push(`${pr.approvals} approved`);
   if (pr.changesRequested) status.push(`<span class="ci-failing">changes requested</span>`);
   if (pr.youReviewed) status.push("you reviewed before");
+  const notes = [];
   const unread = (pr.replies || []).filter(r => !seenReplies.has(r.url)).length;
-  if (unread) status.push(`<a class="replied" href="/notifications">${unread} ${unread === 1 ? "reply" : "replies"} to you</a>`);
+  if (unread) notes.push(`<a class="replied" href="/notifications">${unread} ${unread === 1 ? "reply" : "replies"} to you</a>`);
+  if (pr.reviewUrl && pr.commitsSinceReview > 0 && !pr.generating) {
+    const n = pr.commitsSinceReview;
+    notes.push(`<span class="stale" title="Reviewed at ${esc((pr.reviewedCommit || "").slice(0, 7))}">${n} new commit${n === 1 ? "" : "s"} since review</span>`);
+  }
   if (pr.reviewer) status.push(`reviewed by ${esc(labelOf(pr.reviewer))}`);
   return `<div class="row stacked ${pr.done ? "muted-row" : ""}">
     <div class="main">
@@ -190,6 +193,7 @@ function row(pr) {
     </div>
     <div class="actions">
       ${reviewActions(pr)}
+      <span class="notes">${notes.join('<span class="sep">·</span>')}</span>
       <button data-done="${esc(pr.key)}">${pr.done ? "Undo" : "Done"}</button>
     </div>
   </div>`;
