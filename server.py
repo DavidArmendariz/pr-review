@@ -198,7 +198,11 @@ def my_review(key):
     account = account_for(repo)
     if not account or not REPO_RE.match(repo) or not number.isdigit():
         return None
-    data = json.loads(account.run(["gh", "api", f"repos/{repo}/pulls/{number}/reviews?per_page=100"], cached=False))
+    return decisive_review(account, repo, number, cached=False)
+
+
+def decisive_review(account, repo, number, cached=True):
+    data = json.loads(account.run(["gh", "api", f"repos/{repo}/pulls/{number}/reviews?per_page=100"], cached=cached))
     decisive = [r for r in data if (r.get("user") or {}).get("login", "").lower() == account.login.lower()
                 and r.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")]
     if not decisive:
@@ -314,12 +318,15 @@ CHAT = chat.Chat(account_for, lambda account: claude_env(account, account.env))
 
 
 def followed_pr(account, key):
-    """An open PR I already have a review page for, kept after GitHub clears the review request."""
+    """An open PR I already have a review page for, kept after GitHub clears the review request,
+    until I approve it: a dismissed approval or a new request brings it back."""
     repo, _, number = key.partition("#")
     if not REPO_RE.match(repo) or not number.isdigit():
         return None
     view = account.gh_json(["pr", "view", number, "-R", repo, "--json", "number,title,url,author,createdAt,updatedAt,isDraft,state"])
     if view.pop("state") != "OPEN":
+        return None
+    if (decisive_review(account, repo, number) or {}).get("state") == "APPROVED":
         return None
     return {**view, "repository": {"name": repo.split("/")[1], "nameWithOwner": repo}, "reason": "following"}
 
