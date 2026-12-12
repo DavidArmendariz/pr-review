@@ -1044,9 +1044,10 @@ class Buttons:
     """Runs each press once and records its outcome. start_session(repo, number) and
     session_running(repo, number) come from the inbox, which owns background sessions."""
 
-    def __init__(self, start_session, session_running):
+    def __init__(self, start_session, session_running, wrote_to_github=lambda: None):
         self.start_session = start_session
         self.session_running = session_running
+        self.wrote_to_github = wrote_to_github
         self.asks = set()
         self.sessions = {}
         self.synced = {}
@@ -1105,6 +1106,7 @@ class Buttons:
             url = work(repo, number, fields, body)
         except WORKER_ERRORS as error:
             return page_db.ack(name, request_id, "failed", error=str(error).strip().splitlines()[-1][:300])
+        self.wrote_to_github()
         page_db.ack(name, request_id, "done", url=url)
         if work == self.post:
             self.sync_quietly(repo, number)

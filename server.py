@@ -258,7 +258,13 @@ def session_running(repo, number):
     return f"{repo}#{number}" in generating_state(read_json(REVIEWS_INDEX))
 
 
-BUTTONS = review_page.Buttons(start_requests_session, session_running)
+def forget_gh_answers():
+    """A review or comment changes who GitHub is waiting on, so the next inbox load must ask again."""
+    with GH_CACHE_LOCK:
+        GH_CACHE.clear()
+
+
+BUTTONS = review_page.Buttons(start_requests_session, session_running, forget_gh_answers)
 REPLIES_QUERY = """
 query($owner:String!, $repo:String!, $n:Int!) {
   repository(owner:$owner, name:$repo) {
@@ -618,8 +624,7 @@ class Handler(BaseHTTPRequestHandler):
         except (review_page.post_comment.PostError, review_config.UnknownRepoError) as error:
             return self.send(502, {"error": str(error).strip().splitlines()[-1][:300]})
         BUTTONS.sync_quietly(repo, number)
-        with GH_CACHE_LOCK:
-            GH_CACHE.clear()
+        forget_gh_answers()
         self.send(200, {"ok": True, "url": posted["url"], **review_page.snapshot(name)})
 
     def page_post(self, name, action, body):
