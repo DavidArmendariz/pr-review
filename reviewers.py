@@ -1,10 +1,10 @@
-"""Who can run a review: Claude Code, Cursor's agent or Codex, each with a model, and which are switched on.
+"""Who can run a review: Claude Code, Grok Build or Codex, each with a model, and which are switched on.
 
-A reviewer id is "<engine>:<model>", e.g. "cursor:gemini-4-neon-high". The catalog comes from each tool
+A reviewer id is "<engine>:<model>", e.g. "grok:gemini-4-neon-high". The catalog comes from each tool
 (cached a day in state/models-<engine>.json); state/settings.json holds the default and the enabled ids.
 
 launch() starts a background run of the skill inside the repo checkout and returns what the inbox
-records about it: Claude runs go through `claude --bg` (follow with `claude attach <id>`); Cursor and
+records about it: Claude runs go through `claude --bg` (follow with `claude attach <id>`); Grok and
 Codex runs are child processes whose output goes to state/runs/<id>.log.
 """
 
@@ -29,7 +29,7 @@ BG_ID_RE = re.compile(r"backgrounded · ([0-9a-f]+)")
 MODEL_RE = re.compile(r"^[A-Za-z0-9_.:\-\[\]=, ]{1,80}$")
 
 ENGINES = {
-    "cursor": "Cursor",
+    "grok": "Grok",
     "claude": "Claude Code",
     "codex": "Codex",
 }
@@ -40,10 +40,10 @@ CLAUDE_MODELS = [
     {"model": "haiku", "label": "Haiku"},
 ]
 DEFAULT_SETTINGS = {
-    "default": "cursor:gemini-4-neon-high",
-    "enabled": ["cursor:gemini-4-neon-high", "claude:opus", "codex:gpt-6-luna"],
+    "default": "grok:gemini-4-neon-high",
+    "enabled": ["grok:gemini-4-neon-high", "claude:opus", "codex:gpt-6-luna"],
 }
-CURSOR_LINE_RE = re.compile(r"^(\S+) - (.+)$")
+GROK_LINE_RE = re.compile(r"^[-*] (\S+)(?: \(default\))?$")
 PROCESSES = {}
 
 
@@ -75,15 +75,16 @@ def cached(engine, fetch):
     return models
 
 
-def cursor_models():
-    out = subprocess.run(["cursor-agent", "--list-models"], capture_output=True, text=True, timeout=60, check=True).stdout
+def grok_models():
+    out = subprocess.run(["grok", "models"], capture_output=True, text=True, timeout=60, check=True).stdout
+    _, found, listing = out.partition("Available models:")
     models = []
-    for line in out.splitlines():
-        match = CURSOR_LINE_RE.match(line.strip())
-        if match and match.group(1) != "auto":
-            models.append({"model": match.group(1), "label": match.group(2).replace("​", "").strip()})
-    if not models:
-        raise ValueError("cursor-agent listed no models")
+    for line in listing.splitlines():
+        match = GROK_LINE_RE.match(line.strip())
+        if match and not match.group(1).startswith("auto"):
+            models.append({"model": match.group(1), "label": match.group(1)})
+    if not found or not models:
+        raise ValueError("grok listed no models")
     return models
 
 
@@ -95,13 +96,24 @@ def codex_models():
             for m in entries if isinstance(m, dict) and m.get("slug") and m.get("visibility") == "list"]
 
 
+def saved_variants(engine, listed):
+    """Saved ids the tool accepts but doesn't list, such as grok's effort variants (gemini-4-neon-high)."""
+    if engine != "grok":
+        return []
+    settings = load_settings()
+    names = {item["model"] for item in listed}
+    saved = [r.partition(":")[2] for r in dict.fromkeys([settings["default"], *settings["enabled"]])
+             if r.startswith("grok:")]
+    return [{"model": model, "label": model} for model in saved if model not in names]
+
+
 def catalog():
     """Every reviewer the installed tools offer: [{id, engine, engine_label, model, label}]."""
-    sources = {"cursor": lambda: cached("cursor", cursor_models), "claude": lambda: CLAUDE_MODELS,
+    sources = {"grok": lambda: cached("grok", grok_models), "claude": lambda: CLAUDE_MODELS,
                "codex": lambda: cached("codex", codex_models)}
     entries = []
     for engine, models in sources.items():
-        for item in models():
+        for item in [*models(), *saved_variants(engine, models())]:
             entries.append({"id": f"{engine}:{item['model']}", "engine": engine, "engine_label": ENGINES[engine],
                             "model": item["model"], "label": f"{ENGINES[engine]} · {item['label']}"})
     return entries
@@ -155,7 +167,15 @@ def prompt_for(engine, mode_args, reviewer_id, pr_url):
     return (f"Run my custom-code-review skill. First read {SKILL_DIR}/SKILL.md in full; its <skill dir> is "
             f"{SKILL_DIR}. Then follow it exactly with these arguments: {arguments}\n"
             f"You are {label_for(reviewer_id)}, running unattended from my review inbox, not in Claude Code: "
-            f"follow the skill's notes for Cursor and Codex, never ask questions, and finish the whole run.")
+            f"follow the skill's notes for Grok and Codex, never ask questions, and finish the whole run.")
+
+
+def grok_dirs(cwd, dirs):
+    """--add-dir arguments for grok, which refuses a session whose folders sit inside one another."""
+    paths = list(dict.fromkeys(Path(d).resolve() for d in dirs))
+    outer = [Path(cwd).resolve(), *paths]
+    kept = [p for p in paths if not any(o != p and o in p.parents for o in outer) and p != outer[0]]
+    return [arg for p in kept for arg in ("--add-dir", str(p))]
 
 
 def launch(reviewer_id, mode_args, pr_url, label, cwd, claude_env):
@@ -171,9 +191,9 @@ def launch(reviewer_id, mode_args, pr_url, label, cwd, claude_env):
             raise ReviewerError(f"claude did not start: {(result.stdout + result.stderr).strip()[:300]}")
         return {"engine": engine, "model": model, "reviewer": reviewer_id, "id": match.group(1)}
     reviews = str(HERE / "reviews")
-    if engine == "cursor":
-        args = ["cursor-agent", "-p", "--force", "--trust", "--output-format", "text", "--model", model,
-                "--workspace", cwd, "--add-dir", reviews, "--add-dir", str(HERE), prompt]
+    if engine == "grok":
+        args = ["grok", "--always-approve", "--trust", "--output-format", "plain", "--model", model,
+                "--cwd", cwd, *grok_dirs(cwd, [reviews, HERE]), "--single", prompt]
     else:
         args = ["codex", "exec", "-m", model, "-s", "workspace-write", "--add-dir", reviews, "--add-dir", str(HERE),
                 "-c", "sandbox_workspace_write.network_access=true", "--skip-git-repo-check", "-C", cwd, prompt]
@@ -212,7 +232,7 @@ def alive(pid):
 
 
 def log_path(name):
-    if not re.fullmatch(r"(cursor|codex)-[0-9a-f]{8}\.log", name or ""):
+    if not re.fullmatch(r"(grok|codex)-[0-9a-f]{8}\.log", name or ""):
         return None
     path = RUNS_DIR / name
     return path if path.is_file() else None
@@ -231,9 +251,9 @@ def ask(reviewer_id, prompt, cwd, env, extra_dirs=()):
         if engine == "claude":
             args = ["claude", "-p", "--model", model, "--allowedTools", *CLAUDE_READ_TOOLS,
                     "--disallowedTools", "Edit", "Write", "NotebookEdit", "--", prompt]
-        elif engine == "cursor":
-            args = ["cursor-agent", "-p", "--mode", "ask", "--trust", "--output-format", "text", "--model", model,
-                    "--workspace", cwd, *[a for d in extra_dirs for a in ("--add-dir", str(d))], prompt]
+        elif engine == "grok":
+            args = ["grok", "--permission-mode", "plan", "--trust", "--output-format", "plain", "--model", model,
+                    "--cwd", cwd, *grok_dirs(cwd, extra_dirs), "--single", prompt]
         else:
             answer_file = Path(tmp) / "answer.md"
             args = ["codex", "exec", "-m", model, "-s", "read-only", "--skip-git-repo-check", "-C", cwd,

@@ -1,6 +1,6 @@
 ---
 name: custom-code-review
-description: Personal PR review. Reviews a pull request (with /code-review in Claude Code, or its own review pass in Cursor or Codex), collects what BugBot and teammates already said on it, and explains the PR (the problem, how it fixes it, an architecture diagram, a narrated video) plus every finding with code pointers and a possible fix, keeping my findings separate from BugBot's and people's. Reports as a local page the review inbox serves. Use when the user runs /custom-code-review [level] <PR number|URL>, or asks for "my review" / "the full review" of a PR.
+description: Personal PR review. Reviews a pull request (with /code-review in Claude Code, or its own review pass in Grok or Codex), collects what BugBot and teammates already said on it, and explains the PR (the problem, how it fixes it, an architecture diagram, a narrated video) plus every finding with code pointers and a possible fix, keeping my findings separate from BugBot's and people's. Reports as a local page the review inbox serves. Use when the user runs /custom-code-review [level] <PR number|URL>, or asks for "my review" / "the full review" of a PR.
 argument-hint: "[update|rebuild [confirmed]|requests|opinion|demo] [low|medium|high|xhigh] [reviewer=<engine:model>] <PR number or URL>"
 ---
 
@@ -21,11 +21,11 @@ to an existing page (step 11); `demo` records the change running on this machine
 `<reviews_dir>/index.json` already has this PR, otherwise a fresh build.
 
 **Who is reviewing.** The review inbox passes `reviewer=<engine>:<model>`, for example
-`reviewer=cursor:gemini-4-neon-high`, and its label in the prompt. Record it as `"reviewer"`
+`reviewer=grok:gemini-4-neon-high`, and its label in the prompt. Record it as `"reviewer"`
 in the `index.json` entry and name it in the page footer. Without one, you are
 `claude:<your model>`.
 
-**Claude Code, Cursor or Codex.** The inbox runs this skill in any of the three. Some steps
+**Claude Code, Grok or Codex.** The inbox runs this skill in any of the three. Some steps
 use Claude Code tools; outside Claude Code:
 - No `/code-review` skill: do the review pass yourself (step 1).
 - No AskUserQuestion: the inbox already confirmed a rebuild, so never ask; never wait for
@@ -118,7 +118,7 @@ tool with `skill: "code-review"` and `args: "<level> <PR>"`. It runs in the back
 reports back as a message; keep working while it runs, and wait for its report before
 step 5. Don't run your own reviewer agents in parallel; /code-review is the review.
 
-**In Cursor or Codex:** do the pass yourself, after step 2 gives you the diff and the code
+**In Grok or Codex:** do the pass yourself, after step 2 gives you the diff and the code
 at head. Read the whole diff and every changed file at the head sha, plus the callers of
 what changed. Hunt for correctness bugs a reviewer would block on: wrong money or counts,
 lost or duplicated data, missing authorization or scoping, races and retries that run twice,
@@ -386,7 +386,7 @@ first sentence must stand alone.
    the **review box** (step 7): a textarea prefilled with a review summary that matches
    the verdict, and Request changes / Comment / Approve buttons. Put the button that
    matches the verdict first and make it primary.
-8. **Footer:** head sha reviewed, the reviewer label and level ("Reviewed by Cursor ·
+8. **Footer:** head sha reviewed, the reviewer label and level ("Reviewed by Grok ·
    Gemini 4 Neon High, medium"), date. Note that nothing goes to GitHub unless I press Post to PR.
 
 Rules: escape all code and comment text before inserting it into HTML. No blockquotes.

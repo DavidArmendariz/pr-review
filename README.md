@@ -15,7 +15,7 @@ findings instead of a raw diff, and you stay in control of what reaches GitHub.
 ## How it works
 
 1. **Collect.** The skill reviews the PR (Claude Code's `/code-review`, or its own review
-   pass when Cursor or Codex runs it) and pulls the existing BugBot and human review threads
+   pass when Grok or Codex runs it) and pulls the existing BugBot and human review threads
    with `gh`.
 2. **Explain.** It writes the background, the key terms, what the PR changes and a
    before/after architecture diagram, all grounded in `path:line` links.
@@ -37,14 +37,14 @@ reviews it, so work code is only ever reviewed and published under the work acco
 
 ## Reviewers
 
-A review can be run by Claude Code, Cursor's agent (`cursor-agent`) or Codex (`codex`), each
+A review can be run by Claude Code, Grok Build (`grok`) or Codex (`codex`), each
 with any model the tool offers. Each inbox row has a dropdown for who runs Generate, Update
 and Rebuild, and a **Second opinion** dropdown and button: another reviewer checks the same
 commit and adds what it finds to the page, tagged with its name, without touching the first
 reviewer's cards. Settings (http://127.0.0.1:8765/settings) switches models on and off so the
-dropdowns stay short, sets the default (Cursor · Gemini 4 Neon High), and shows the skill.
-Claude runs are `claude --bg` sessions (`claude attach <id>`); Cursor and Codex runs are
-child processes of the inbox with a log link on the row. Cursor and Codex send the code they
+dropdowns stay short, sets the default (Grok · Gemini 4 Neon High), and shows the skill.
+Claude runs are `claude --bg` sessions (`claude attach <id>`); Grok and Codex runs are
+child processes of the inbox with a log link on the row. Grok and Codex send the code they
 read to their own providers: check that's allowed for each repo.
 
 ## Demo video
@@ -69,7 +69,7 @@ nothing goes to GitHub without a press. Without one, the skill's defaults apply.
 
 Each review page has a chat button at the bottom right. Pick who answers (any reviewer switched
 on in Settings), ask anything about the PR, and the answer reads the code at the reviewed commit,
-read-only: Claude Code with read tools only, Cursor in ask mode, Codex in its read-only sandbox.
+read-only: Claude Code with read tools only, Grok in plan mode, Codex in its read-only sandbox.
 The conversation is kept with the page (in its `.db.json`), so it's there next time; Clear
 starts over.
 
@@ -84,8 +84,9 @@ macOS `say` instead, `off` gives captions only. Needs Google Chrome and `brew in
 
 ## Setup
 
-Needs Claude Code (and optionally Cursor's agent and Codex), Python 3 (standard library only), and `gh` logged in to every GitHub
+Needs Claude Code (and optionally Grok Build and Codex), Python 3 (standard library only), and `gh` logged in to every GitHub
 account you'll list (`gh auth login`, once per account).
+Grok only adds a folder it already trusts: run `grok --trust` once in this folder before the first Grok review.
 
 1. Run `./setup.sh`. The first time, it creates `config.json` from `config.example.json` and
    stops.
@@ -137,4 +138,4 @@ to change the tool itself.
 - `reviews/` (gitignored): generated page sources, `index.json` (PR → page and reviewed
   commit), thread maps, each page's local data (`.db.json`).
 - `state/` (gitignored): inbox Done marks, running generations, settings, model lists and
-  Cursor/Codex run logs.
+  Grok/Codex run logs.
