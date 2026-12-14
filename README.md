@@ -58,15 +58,14 @@ tried once (`state/auto.json`), so a failed run waits for a new commit or a pres
 Nothing is posted to GitHub. It only works while `server.py` is running, and it sends every such
 PR to the default reviewer's provider without asking per PR.
 
-## Ask for reviews on all your PRs
+## Ask your reviewers from the inbox
 
-List the people who usually review your PRs in Settings, one list per account: search that account's GitHub organizations'
-members and teams by name (the list is fetched with `gh` and kept a day in `state/`), or type any
-username. The
-**Your PRs** section then has one button that requests a review from all of them on every open PR
-of yours that isn't a draft, after a confirmation. On each PR it skips anyone already asked or
-whose latest review approves, and it reports PRs where GitHub refused (someone who isn't a
-collaborator on that repo, for example).
+List the people who usually review your PRs in Settings, one list per account: search that
+account's GitHub organizations' members and teams by name (the list is fetched with `gh` and kept
+a day in `state/`), or type any username. Each open PR under **Your PRs** that isn't a draft then
+shows their avatars, faded while they haven't been asked, and a **Request review** button that asks
+the ones still missing: anyone already asked or whose latest review approves is left alone. When
+GitHub refuses (someone who isn't a collaborator on that repo, for example), the row says why.
 
 ## Demo video
 

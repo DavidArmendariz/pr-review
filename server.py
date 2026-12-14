@@ -508,10 +508,10 @@ def unresolved_threads(account, repo, number):
     return counts
 
 
-def my_pr_details(account, pr):
+def my_pr_details(account, pr, people=()):
     repo = pr["repository"]["nameWithOwner"]
     view = account.gh_json(["pr", "view", str(pr["number"]), "-R", repo, "--json",
-                            "headRefOid,reviewDecision,statusCheckRollup,latestReviews,mergeable,additions,deletions,changedFiles"])
+                            "headRefOid,reviewDecision,statusCheckRollup,latestReviews,mergeable,additions,deletions,changedFiles,reviewRequests"])
     reviews = [r for r in view["latestReviews"] if (r["author"] or {}).get("login") not in (account.login, None)
                and not r["author"]["login"].endswith("[bot]")]
     threads = unresolved_threads(account, repo, pr["number"])
@@ -537,16 +537,19 @@ def my_pr_details(account, pr):
         "changedFiles": view["changedFiles"],
         "ci": ci,
         "approvals": sum(r["state"] == "APPROVED" for r in reviews),
+        "approvedBy": [r["author"]["login"] for r in reviews if r["state"] == "APPROVED"],
         "changesRequestedBy": changes_requested,
         "conflict": view["mergeable"] == "CONFLICTING",
         "threads": threads,
         "attention": attention,
+        "toAsk": [] if pr["isDraft"] else still_to_ask(account, view, people),
     }
 
 
 def list_mine(account):
     with ThreadPoolExecutor(max_workers=8) as pool:
-        prs = list(pool.map(lambda pr: my_pr_details(account, pr), account.search("author:@me")))
+        people = reviewers.load_settings()["people"].get(account.name, [])
+        prs = list(pool.map(lambda pr: my_pr_details(account, pr, people), account.search("author:@me")))
     prs.sort(key=lambda p: p["updatedAt"], reverse=True)
     prs.sort(key=lambda p: (not p["attention"], p["isDraft"]))
     return prs
@@ -592,9 +595,13 @@ def people_directory(fresh=False):
 
 
 def people_to_ask(account, repo, number, people):
-    """Which of the people this PR still needs asking: not already asked, not approving, not me."""
     view = json.loads(account.run(["gh", "pr", "view", str(number), "-R", repo, "--json", "reviewRequests,latestReviews"],
                                   cached=False))
+    return still_to_ask(account, view, people)
+
+
+def still_to_ask(account, view, people):
+    """Which of the people this PR still needs asking: not already asked, not approving, not me."""
     asked = set()
     for request in view["reviewRequests"]:
         asked.update(str(value).lower() for value in (request.get("login"), request.get("slug"), request.get("name")) if value)
@@ -604,29 +611,16 @@ def people_to_ask(account, repo, number, people):
             and person.lower() not in asked and person.lower().split("/")[-1] not in asked]
 
 
-def ask_people(account, people):
-    """Requests a review from each person on every open, non-draft PR of mine that still needs them."""
-    prs = [pr for pr in account.search("author:@me", cached=False) if not pr["isDraft"]]
-
-    def ask(pr):
-        repo, number = pr["repository"]["nameWithOwner"], pr["number"]
-        outcome = {"key": f"{repo}#{number}", "title": pr["title"], "asked": []}
-        try:
-            missing = people_to_ask(account, repo, number, people)
-            if missing:
-                fields = [arg for person in missing for arg in
-                          ("-f", f"team_reviewers[]={person.split('/')[1]}" if "/" in person else f"reviewers[]={person}")]
-                account.run(["gh", "api", "-X", "POST", f"repos/{repo}/pulls/{number}/requested_reviewers", *fields,
-                             "--silent"], cached=False)
-                outcome["asked"] = missing
-        except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError, KeyError) as error:
-            outcome["error"] = str(error).strip().splitlines()[-1][:300]
-        return outcome
-
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        outcomes = list(pool.map(ask, prs))
-    forget_gh_answers()
-    return outcomes
+def ask_people(account, repo, number, people):
+    """Requests a review on one PR of mine from each of the people it still needs. Returns who was asked."""
+    missing = people_to_ask(account, repo, number, people)
+    if missing:
+        fields = [arg for person in missing for arg in
+                  ("-f", f"team_reviewers[]={person.split('/')[1]}" if "/" in person else f"reviewers[]={person}")]
+        account.run(["gh", "api", "-X", "POST", f"repos/{repo}/pulls/{number}/requested_reviewers", *fields, "--silent"],
+                    cached=False)
+        forget_gh_answers()
+    return missing
 
 
 def account_view(account, done, reviews, generating):
@@ -815,14 +809,17 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(200, {"settings": settings})
 
     def ask_people(self, body):
-        account = next((a for a in accounts() if a.name == body.get("account")), None)
+        repo, _, number = str(body.get("key", "")).partition("#")
+        if not REPO_RE.match(repo) or not number.isdigit():
+            return self.send(400, {"error": "bad key"})
+        account = account_for(repo)
         people = reviewers.load_settings()["people"].get(account.name if account else "", [])
         if not account or not people:
-            return self.send(400, {"error": "no such account, or no people for it in settings"})
+            return self.send(400, {"error": "no reviewers for this account in settings"})
         try:
-            return self.send(200, {"prs": ask_people(account, people)})
-        except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
-            return self.send(502, {"error": str(error)})
+            return self.send(200, {"asked": ask_people(account, repo, number, people)})
+        except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError, KeyError) as error:
+            return self.send(502, {"error": str(error).strip().splitlines()[-1][:300]})
 
     def thread_reply(self, name, thread, text):
         """Replies in a GitHub thread this page follows, as the account that owns the repo."""

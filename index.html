@@ -26,7 +26,25 @@
     border-radius: 6px; padding: 4px 10px; cursor: pointer; white-space: nowrap; }
   button:hover { border-color: var(--accent); }
   button:disabled { opacity: .55; cursor: default; }
-  .ask-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 10px; }
+  summary.with-ask { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+  .ask-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 5px auto; }
+  .row.stacked { position: relative; }
+  .row.is-approved .main { padding-right: 30px; }
+  .row .approved-mark { position: absolute; top: 12px; right: 14px; color: var(--good); display: inline-flex; cursor: default; }
+  .reviewers { display: inline-flex; align-items: center; gap: 8px; margin-left: 8px; }
+  .reviewers button { height: 26px; padding: 0 10px; font-size: 12.5px; border-radius: 999px; }
+  .face.pending { opacity: .35; filter: grayscale(1); }
+  .ask-bar a { font-size: 12.5px; color: var(--muted); }
+  .faces { display: flex; padding-left: 6px; }
+  .faces > * { margin-left: -6px; display: inline-flex; }
+  /* The browser's own title tooltip is slow and often doesn't show, so these draw their own. */
+  [data-tip] { position: relative; }
+  [data-tip]:hover::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 5;
+    background: var(--text); color: var(--bg); font-size: 12px; font-weight: 500; line-height: 1.3; white-space: nowrap;
+    padding: 4px 8px; border-radius: 6px; pointer-events: none; text-transform: none; letter-spacing: 0; }
+  [data-tip].tip-left:hover::after { left: auto; right: 0; }
+  .face { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--card); background: var(--chip);
+    color: var(--muted); font-size: 10px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; object-fit: cover; }
   .ask-note { font-size: 12.5px; color: var(--muted); } .ask-note.ok { color: var(--good); } .ask-note.err { color: var(--bad); }
   button.busy::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px;
     border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
@@ -234,17 +252,20 @@ function repliesBlock() {
   </section>`;
 }
 
-function mineRow(pr) {
+function mineRow(pr, acct) {
   const facts = [];
   if (pr.ci !== "none") facts.push(`<span class="ci-${pr.ci}">CI ${pr.ci}</span>`);
-  if (pr.approvals) facts.push(`<span class="ci-passing">${pr.approvals} approved</span>`);
+  const approvers = pr.approvedBy || [];
+  const approved = approvers.length ? `<span class="approved-mark tip-left" data-tip="Approved by ${esc(approvers.join(", "))}" aria-label="Approved by ${esc(approvers.join(", "))}">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="m7.8 12.4 2.9 2.9 5.6-6.2"/></svg></span>` : "";
   if (pr.changesRequestedBy.length) facts.push(`<span class="ci-failing">changes requested by ${pr.changesRequestedBy.map(esc).join(", ")}</span>`);
   if (pr.conflict) facts.push(`<span class="ci-failing">merge conflict</span>`);
   if (pr.threads.bugbot) facts.push(`<span class="ci-running">${pr.threads.bugbot} unresolved BugBot</span>`);
   if (pr.threads.people) facts.push(`<span class="ci-running">${pr.threads.people} unresolved from people</span>`);
   if (pr.threads.bots) facts.push(`${pr.threads.bots} unresolved from other bots`);
   if (pr.threads.answered) facts.push(`${pr.threads.answered} you answered, waiting on them`);
-  return `<div class="row stacked">
+  return `<div class="row stacked${approved ? " is-approved" : ""}">
+    ${approved}
     <div class="main">
       <div class="title"><a href="${esc(pr.url)}" target="_blank" rel="noopener">${esc(pr.title)}</a></div>
       <div class="meta">
@@ -256,6 +277,7 @@ function mineRow(pr) {
     </div>
     <div class="actions">
       <a class="btn" href="${esc(pr.url)}" target="_blank" rel="noopener">Open on GitHub</a>
+      ${reviewersOn(pr, acct)}
       ${pr.attention.length ? `<span class="needs push-right">needs you</span>` : `<span class="calm push-right">all clear</span>`}
     </div>
   </div>`;
@@ -266,42 +288,48 @@ function mineSection(list, acct) {
   const waiting = list.filter(p => p.attention.length).length;
   const title = `Your PRs (${list.length}${waiting ? `, ${waiting} need you` : ""})`;
   const id = `${acct}-mine`;
-  return `<details data-section="${id}" ${isOpen(id) ? "open" : ""}><summary><h2>${title}</h2></summary>${askBar(list, acct)}${list.map(mineRow).join("")}</details>`;
+  return `<details data-section="${id}" ${isOpen(id) ? "open" : ""}><summary class="with-ask"><h2>${title}</h2>${askBar(acct)}</summary>${list.map(pr => mineRow(pr, acct)).join("")}</details>`;
 }
 
-function askBar(list, acct) {
+function face(person, pending = false) {
+  const cls = pending ? "face pending" : "face";
+  const tip = esc(person) + (pending ? ": not asked yet" : "");
+  const inner = person.includes("/") ? `<span class="${cls}">${esc(person.split("/")[1][0].toUpperCase())}</span>`
+    : `<img class="${cls}" src="https://github.com/${encodeURIComponent(person)}.png?size=44" alt="${esc(person)}" loading="lazy">`;
+  return `<span data-tip="${tip}">${inner}</span>`;
+}
+
+function askBar(acct) {
+  if ((peopleByAccount[acct] || []).length) return "";
+  return `<span class="ask-bar"><a href="/settings#people" title="List the people who review your PRs, then ask them from each PR here">Set reviewers</a></span>`;
+}
+
+// My reviewers on one PR: solid once asked or approving, faded while still to ask.
+function reviewersOn(pr, acct) {
   const people = peopleByAccount[acct] || [];
-  const ready = list.filter(p => !p.isDraft).length;
-  const note = askNotes[acct] ? `<span class="ask-note ${askNotes[acct].kind}">${askNotes[acct].html}</span>` : "";
-  if (!people.length) return `<div class="ask-bar"><span class="sub">To ask the same people to review all your PRs at once, <a href="/settings#people">list them in Settings</a>.</span></div>`;
-  return `<div class="ask-bar"><button data-ask-people="${esc(acct)}" ${ready ? "" : "disabled"}
-    title="Requests a review from ${esc(people.join(", "))} on each of your open PRs that isn't a draft, skipping anyone already asked or approving">Ask ${esc(peopleLabel(people))} to review all ${ready}</button>${note}</div>`;
+  if (!people.length || pr.isDraft) return "";
+  const toAsk = pr.toAsk || [];
+  const faces = people.map(person => face(person, toAsk.includes(person))).join("");
+  const note = askNotes[pr.key] ? `<span class="ask-note err">${askNotes[pr.key]}</span>` : "";
+  const action = toAsk.length
+    ? `<button data-ask-people="${esc(pr.key)}" title="Requests a review from ${esc(toAsk.join(", "))}">Request review</button>`
+    : `<span class="ask-note ok" title="${esc(people.join(", "))}: asked or approving">Requested ✓</span>`;
+  return `<span class="reviewers"><span class="faces">${faces}</span>${action}${note}</span>`;
 }
 
-function peopleLabel(people) {
-  return people.length <= 3 ? people.join(", ") : `${people.slice(0, 2).join(", ")} and ${people.length - 2} more`;
-}
-
-async function askPeople(acct, button) {
-  const people = peopleByAccount[acct] || [];
-  const ready = accountsData.find(a => a.name === acct).mine.filter(p => !p.isDraft).length;
-  if (!window.confirm(`Request a review from ${people.join(", ")} on your ${ready} open PRs?\n\nDrafts are skipped, and so is anyone already asked or approving on a PR. GitHub notifies them.`)) return;
+async function askPeople(pr, button) {
   button.disabled = true;
   button.classList.add("busy");
+  delete askNotes[pr.key];
   try {
     const res = await fetch("/api/ask-people", { method: "POST", headers: { "Content-Type": "application/json", "X-PR-Review": "1" },
-      body: JSON.stringify({ account: acct }) });
+      body: JSON.stringify({ key: pr.key }) });
     const body = await res.json();
     if (!res.ok) throw new Error(body.error);
-    const asked = body.prs.filter(p => p.asked.length);
-    const failed = body.prs.filter(p => p.error);
-    const parts = [asked.length ? `Asked on ${asked.length} PR${asked.length === 1 ? "" : "s"}` : "Nobody new to ask"];
-    if (body.prs.length - asked.length - failed.length) parts.push(`${body.prs.length - asked.length - failed.length} already had them`);
-    failed.forEach(p => parts.push(`${esc(p.key.split("/")[1])} failed: ${esc(p.error)}`));
-    askNotes[acct] = { kind: failed.length ? "err" : "ok", html: parts.join(" · ") };
+    pr.toAsk = [];
   } catch (error) {
     console.error(error);
-    askNotes[acct] = { kind: "err", html: esc(error.message) };
+    askNotes[pr.key] = esc(error.message);
   }
   render();
 }
@@ -435,7 +463,7 @@ document.addEventListener("click", async event => {
     try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seenReplies].slice(-500))); } catch (error) { console.error(error); }
     render();
   }
-  if (target.dataset.askPeople) askPeople(target.dataset.askPeople, target);
+  if (target.dataset.askPeople) askPeople(mine.find(p => p.key === target.dataset.askPeople), target);
   if (target.dataset.done) toggleDone(prs.find(p => p.key === target.dataset.done));
   if (target.dataset.generate) generate(prs.find(p => p.key === target.dataset.generate), target);
   if (target.dataset.copy) {
