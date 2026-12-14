@@ -604,7 +604,7 @@ commit. Never delete a card.
    at `NEW`; `git diff OLD..NEW -- <path>` shows what moved):
    - **Fixed:** the problem is gone. Set `data-status="fixed" data-fixed-in="<NEW sha7>"` on
      the `<article>` and a `<span class="tag status-fixed">fixed in <sha7></span>`; the card
-     collapses to "Fixed in <sha7> · <title>" by itself. Update its In plain words "Breaks
+     collapses by itself, with that tag in front of its title. Update its In plain words "Breaks
      anything today?" bullet to say it's fixed.
    - **Still there:** leave it; if the line moved, update the `path:line` links to `NEW`.
    - **Changed:** partly fixed or moved. `<span class="tag status-changed">changed in <sha7></span>`,

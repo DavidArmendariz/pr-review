@@ -969,6 +969,9 @@ THEME = r"""
     --core: #1d2a3d; --core-line: #7fa3d9; --new: #16283f; --new-line: #6c9cf0; --host: #222831;
     --high: #f0706a; --high-bg: #3a2020; --med: #e0a84a; --med-bg: #352a16; --low: #a3adba; --low-bg: #242a33;
     --ok: #6fc285; }
+  /* A fixed card's tag already names the commit; older pages also put it before the title. */
+  article.finding.waiting[data-status="fixed"] header h3::before { content: none; }
+  .tag { white-space: nowrap; }
 </style>
 """
 
