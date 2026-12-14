@@ -46,7 +46,10 @@ DEFAULT_SETTINGS = {
     "auto_generate": False,
     "auto_interval_minutes": 5,
     "auto_since": None,
+    "people": {},
 }
+PERSON_RE = re.compile(r"^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?|[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100})$")
+MAX_PEOPLE = 30
 AUTO_INTERVALS = (2, 5, 10, 15, 30)
 GROK_LINE_RE = re.compile(r"^[-*] (\S+)(?: \(default\))?$")
 PROCESSES = {}
@@ -130,6 +133,8 @@ def load_settings():
     except (FileNotFoundError, json.JSONDecodeError):
         saved = {}
     settings = {**DEFAULT_SETTINGS, **saved}
+    if not isinstance(settings["people"], dict):
+        settings["people"] = {}
     if settings["default"] not in settings["enabled"]:
         settings["enabled"] = [settings["default"], *settings["enabled"]]
     return settings
@@ -156,6 +161,22 @@ def save_settings(default, enabled, auto_generate=None, auto_interval_minutes=No
             if auto_generate and not settings["auto_generate"]:
                 settings["auto_since"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
             settings["auto_generate"] = auto_generate
+        STATE_DIR.mkdir(exist_ok=True)
+        SETTINGS_FILE.write_text(json.dumps(settings, indent=1))
+    return load_settings()
+
+
+def save_people(account, people):
+    """Saves the GitHub logins (or org/team slugs) asked to review one account's PRs, without a leading @."""
+    cleaned = list(dict.fromkeys(str(person).strip().lstrip("@") for person in people))
+    bad = [person for person in cleaned if not PERSON_RE.match(person)]
+    if bad:
+        raise ReviewerError(f"{bad[0]!r} isn't a GitHub login or org/team")
+    if len(cleaned) > MAX_PEOPLE:
+        raise ReviewerError(f"at most {MAX_PEOPLE} people")
+    with LOCK:
+        settings = load_settings()
+        settings["people"] = {**settings["people"], account: cleaned}
         STATE_DIR.mkdir(exist_ok=True)
         SETTINGS_FILE.write_text(json.dumps(settings, indent=1))
     return load_settings()

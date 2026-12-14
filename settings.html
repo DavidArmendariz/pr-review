@@ -30,6 +30,7 @@
   .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
   .check.every { margin-top: 10px; cursor: default; }
   .check select { min-width: 0; }
+  #people-account { margin-bottom: 10px; }
   .list { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
   .item { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--border); }
   .item:first-child { border-top: none; }
@@ -94,6 +95,20 @@
     <label class="check every">Check GitHub every <select id="auto-interval"></select></label>
   </div>
 
+  <div class="section" id="people">
+    <h2>People who review your PRs</h2>
+    <p class="hint">One list per account. Pick from that account's GitHub organization members and teams, or type any username. The inbox's <b>Your PRs</b> section gets a
+      button that requests a review from all of them on every open PR of yours that isn't a draft, skipping anyone
+      already asked or approving on that PR.</p>
+    <select id="people-account" hidden></select>
+    <div class="list" id="people-list"></div>
+    <div class="add">
+      <input type="search" id="person" placeholder="Search your organization by name or username" autocomplete="off" spellcheck="false">
+      <div class="list results" id="person-results" hidden></div>
+    </div>
+    <span id="people-status" class="hint-inline"></span>
+  </div>
+
   <div class="section">
     <h2>Reviewers in the dropdowns</h2>
     <p class="hint">The models the inbox and review pages offer.</p>
@@ -156,7 +171,106 @@ function render() {
   renderBrowse();
 }
 
+let peopleByAccount = {};
+let directoryByAccount = {};
+let people = [];
+let directory = [];
+let peopleAccount = "";
+
+const nameOf = id => (directory.find(p => p.id === id) || {}).name || id;
+
+function showAccount(name) {
+  peopleAccount = name;
+  people = peopleByAccount[name] || [];
+  directory = directoryByAccount[name] || [];
+  renderPeople();
+  renderPersonResults();
+}
+
+function renderPeople() {
+  document.getElementById("people-list").innerHTML = people.map(person =>
+    `<div class="item"><span class="name">${esc(nameOf(person))}${nameOf(person) === person ? "" : `<span class="id">${esc(person)}</span>`}</span><button class="link" data-person="${esc(person)}">Remove</button></div>`).join("")
+    || '<div class="empty">Nobody yet.</div>';
+}
+
+async function savePeople(next) {
+  const state = document.getElementById("people-status");
+  try {
+    const res = await fetch("/api/people", { method: "POST", headers: { "Content-Type": "application/json", "X-PR-Review": "1" },
+      body: JSON.stringify({ account: peopleAccount, people: next }) });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error);
+    peopleByAccount = body.settings.people;
+    people = peopleByAccount[peopleAccount] || [];
+    state.textContent = "";
+    renderPeople();
+    return true;
+  } catch (error) {
+    console.error(error);
+    state.textContent = "Not saved: " + error.message;
+    state.className = "hint-inline err";
+    return false;
+  }
+}
+
+let personActive = 0;
+const personBox = document.getElementById("person");
+
+function personHits() {
+  const words = personBox.value.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return directory.filter(p => !people.includes(p.id) && words.every(w => (p.name + " " + p.id).toLowerCase().includes(w)));
+}
+
+function renderPersonResults() {
+  const box = document.getElementById("person-results");
+  const typed = personBox.value.trim().replace(/^@/, "");
+  if (!typed) { box.hidden = true; return; }
+  const hits = personHits();
+  personActive = Math.min(personActive, Math.max(0, hits.length - 1));
+  box.hidden = false;
+  box.innerHTML = hits.slice(0, MAX_RESULTS).map((p, i) =>
+    `<div class="item ${i === personActive ? "active" : ""}" data-pick-person="${esc(p.id)}"><span class="tool">${p.kind === "team" ? "Team" : "Person"}</span><span class="name">${esc(p.name || p.id)}<span class="id">${esc(p.id)}</span></span><span class="plus">Add</span></div>`).join("")
+    || `<div class="item" data-pick-person="${esc(typed)}"><span class="name">Nobody in your organization matches. Add <b>${esc(typed)}</b> anyway<span class="id">press Enter</span></span><span class="plus">Add</span></div>`;
+}
+
+async function addPerson(id) {
+  if (await savePeople([...people, id])) {
+    personBox.value = "";
+    personActive = 0;
+    renderPersonResults();
+    personBox.focus();
+  }
+}
+
+personBox.addEventListener("input", () => { personActive = 0; renderPersonResults(); });
+personBox.addEventListener("keydown", event => {
+  const rows = [...document.querySelectorAll("#person-results [data-pick-person]")];
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    personActive = Math.max(0, Math.min(rows.length - 1, personActive + (event.key === "ArrowDown" ? 1 : -1)));
+    renderPersonResults();
+    document.querySelector("#person-results .active")?.scrollIntoView({ block: "nearest" });
+  } else if (event.key === "Enter" && rows[personActive]) {
+    addPerson(rows[personActive].dataset.pickPerson);
+  } else if (event.key === "Escape") {
+    personBox.value = "";
+    renderPersonResults();
+  }
+});
+
+async function loadDirectory() {
+  try {
+    directoryByAccount = (await (await fetch("/api/people-directory")).json()).people;
+    showAccount(peopleAccount);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
 function applySettings(settings) {
+  peopleByAccount = settings.people || {};
+  showAccount(peopleAccount);
   enabled = settings.enabled;
   current = settings.default;
   auto = settings.auto_generate;
@@ -224,6 +338,7 @@ function add(id) {
 }
 
 document.getElementById("default").addEventListener("change", event => { current = event.target.value; render(); save(); });
+document.getElementById("people-account").addEventListener("change", event => showAccount(event.target.value));
 document.getElementById("auto").addEventListener("change", event => { auto = event.target.checked; save(); });
 document.getElementById("auto-interval").addEventListener("change", event => { autoMinutes = Number(event.target.value); save(); });
 document.getElementById("find").addEventListener("input", () => { active = 0; renderResults(); });
@@ -246,6 +361,10 @@ document.addEventListener("click", event => {
   if (row) return add(row.dataset.add);
   const addId = event.target.dataset?.addId;
   if (addId) { if (!enabled.includes(addId)) enabled.push(addId); render(); return save(); }
+  const picked = event.target.closest("[data-pick-person]");
+  if (picked) return addPerson(picked.dataset.pickPerson);
+  const person = event.target.dataset?.person;
+  if (person) return savePeople(people.filter(p => p !== person));
   const remove = event.target.dataset?.remove;
   if (remove) { enabled = enabled.filter(id => id !== remove); render(); save(); }
 });
@@ -256,6 +375,10 @@ async function loadSettings() {
     catalog = body.catalog;
     byId = new Map(catalog.map(m => [m.id, m]));
     autoIntervals = body.auto_intervals;
+    const picker = document.getElementById("people-account");
+    picker.innerHTML = body.accounts.map(a => `<option value="${esc(a.name)}">${esc(a.name)} · ${esc(a.login)}</option>`).join("");
+    picker.hidden = body.accounts.length < 2;
+    peopleAccount = peopleAccount || (body.accounts[0] || {}).name || "";
     applySettings(body.settings);
     render();
   } catch (error) {
@@ -338,6 +461,7 @@ document.addEventListener("keydown", event => {
 
 loadSettings();
 loadStyle();
+loadDirectory();
 const script = document.createElement("script");
 script.src = "https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js";
 script.onload = loadSkill;

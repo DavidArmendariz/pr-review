@@ -26,6 +26,8 @@
     border-radius: 6px; padding: 4px 10px; cursor: pointer; white-space: nowrap; }
   button:hover { border-color: var(--accent); }
   button:disabled { opacity: .55; cursor: default; }
+  .ask-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 10px; }
+  .ask-note { font-size: 12.5px; color: var(--muted); } .ask-note.ok { color: var(--good); } .ask-note.err { color: var(--bad); }
   button.busy::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px;
     border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -108,6 +110,8 @@ const DEFAULT_OPEN = ["you", "following", "mine"];
 const toggled = new Map();
 let accountsData = [];
 let prs = [];
+let peopleByAccount = {};
+const askNotes = {};
 let mine = [];
 const isOpen = id => toggled.has(id) ? toggled.get(id) : DEFAULT_OPEN.some(s => id.endsWith("-" + s));
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -262,7 +266,44 @@ function mineSection(list, acct) {
   const waiting = list.filter(p => p.attention.length).length;
   const title = `Your PRs (${list.length}${waiting ? `, ${waiting} need you` : ""})`;
   const id = `${acct}-mine`;
-  return `<details data-section="${id}" ${isOpen(id) ? "open" : ""}><summary><h2>${title}</h2></summary>${list.map(mineRow).join("")}</details>`;
+  return `<details data-section="${id}" ${isOpen(id) ? "open" : ""}><summary><h2>${title}</h2></summary>${askBar(list, acct)}${list.map(mineRow).join("")}</details>`;
+}
+
+function askBar(list, acct) {
+  const people = peopleByAccount[acct] || [];
+  const ready = list.filter(p => !p.isDraft).length;
+  const note = askNotes[acct] ? `<span class="ask-note ${askNotes[acct].kind}">${askNotes[acct].html}</span>` : "";
+  if (!people.length) return `<div class="ask-bar"><span class="sub">To ask the same people to review all your PRs at once, <a href="/settings#people">list them in Settings</a>.</span></div>`;
+  return `<div class="ask-bar"><button data-ask-people="${esc(acct)}" ${ready ? "" : "disabled"}
+    title="Requests a review from ${esc(people.join(", "))} on each of your open PRs that isn't a draft, skipping anyone already asked or approving">Ask ${esc(peopleLabel(people))} to review all ${ready}</button>${note}</div>`;
+}
+
+function peopleLabel(people) {
+  return people.length <= 3 ? people.join(", ") : `${people.slice(0, 2).join(", ")} and ${people.length - 2} more`;
+}
+
+async function askPeople(acct, button) {
+  const people = peopleByAccount[acct] || [];
+  const ready = accountsData.find(a => a.name === acct).mine.filter(p => !p.isDraft).length;
+  if (!window.confirm(`Request a review from ${people.join(", ")} on your ${ready} open PRs?\n\nDrafts are skipped, and so is anyone already asked or approving on a PR. GitHub notifies them.`)) return;
+  button.disabled = true;
+  button.classList.add("busy");
+  try {
+    const res = await fetch("/api/ask-people", { method: "POST", headers: { "Content-Type": "application/json", "X-PR-Review": "1" },
+      body: JSON.stringify({ account: acct }) });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error);
+    const asked = body.prs.filter(p => p.asked.length);
+    const failed = body.prs.filter(p => p.error);
+    const parts = [asked.length ? `Asked on ${asked.length} PR${asked.length === 1 ? "" : "s"}` : "Nobody new to ask"];
+    if (body.prs.length - asked.length - failed.length) parts.push(`${body.prs.length - asked.length - failed.length} already had them`);
+    failed.forEach(p => parts.push(`${esc(p.key.split("/")[1])} failed: ${esc(p.error)}`));
+    askNotes[acct] = { kind: failed.length ? "err" : "ok", html: parts.join(" · ") };
+  } catch (error) {
+    console.error(error);
+    askNotes[acct] = { kind: "err", html: esc(error.message) };
+  }
+  render();
 }
 
 function section(acct, kind, title, items, emptyText) {
@@ -306,6 +347,7 @@ const LAST_KEY = "pr-review:last-inbox";
 function show(body, at) {
   accountsData = body.accounts || [];
   reviewerChoices = body.reviewers || reviewerChoices;
+  peopleByAccount = body.people || {};
   prs = accountsData.flatMap(a => a.prs);
   mine = accountsData.flatMap(a => a.mine);
   document.getElementById("status").textContent = `updated ${new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
@@ -393,6 +435,7 @@ document.addEventListener("click", async event => {
     try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seenReplies].slice(-500))); } catch (error) { console.error(error); }
     render();
   }
+  if (target.dataset.askPeople) askPeople(target.dataset.askPeople, target);
   if (target.dataset.done) toggleDone(prs.find(p => p.key === target.dataset.done));
   if (target.dataset.generate) generate(prs.find(p => p.key === target.dataset.generate), target);
   if (target.dataset.copy) {

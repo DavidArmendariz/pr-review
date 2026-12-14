@@ -47,6 +47,13 @@ STATE_DIR.mkdir(exist_ok=True)
 DONE_FILE = STATE_DIR / "done.json"
 GEN_FILE = STATE_DIR / "generating.json"
 AUTO_FILE = STATE_DIR / "auto.json"
+DIRECTORY_FILE = STATE_DIR / "people-directory.json"
+DIRECTORY_SECONDS = 24 * 3600
+DIRECTORY_QUERY = """
+query($org:String!, $endCursor:String) {
+  organization(login:$org) { %s(first:100, after:$endCursor) { pageInfo { hasNextPage endCursor } nodes { %s name } } }
+}
+"""
 AUTO_MAX_RUNNING = 2
 AUTO_OFF_RECHECK_SECONDS = 60
 REVIEWS_INDEX = review_config.REVIEWS_DIR / "index.json"
@@ -545,6 +552,83 @@ def list_mine(account):
     return prs
 
 
+def organization_list(account, org, field, key):
+    """One organization's members or teams as [[login or slug, name]], or [] when the owner is a person."""
+    try:
+        out = account.run(["gh", "api", "graphql", "--paginate", "-f", f"query={DIRECTORY_QUERY % (field, key)}",
+                           "-f", f"org={org}", "--jq", f".data.organization.{field}.nodes[] | [.{key}, .name]"],
+                          cached=False)
+    except (RuntimeError, subprocess.TimeoutExpired) as error:
+        print(f"[pr-review] couldn't list {org}'s {field}: {error}")
+        return []
+    return [json.loads(line) for line in out.splitlines() if line.strip()]
+
+
+def people_directory(fresh=False):
+    """Who Settings can suggest, per account: the members and teams of the organizations that account
+    works in, as {account: [{"id": login or org/team, "name", "kind"}]}, kept a day in state/."""
+    configured = accounts()
+    try:
+        if not fresh and time.time() - DIRECTORY_FILE.stat().st_mtime < DIRECTORY_SECONDS:
+            saved = json.loads(DIRECTORY_FILE.read_text())
+            if isinstance(saved, dict) and set(saved) == {account.name for account in configured}:
+                return saved
+    except (FileNotFoundError, json.JSONDecodeError):
+        pass
+    directory = {}
+    for account in configured:
+        found = {}
+        for org in sorted(account.owners | {repo.split("/")[0] for repo in account.repos}):
+            for login, name in organization_list(account, org, "membersWithRole", "login"):
+                if login.lower() != account.login.lower():
+                    found[login] = {"id": login, "name": name or "", "kind": "person"}
+            for slug, name in organization_list(account, org, "teams", "slug"):
+                found[f"{org}/{slug}"] = {"id": f"{org}/{slug}", "name": name or "", "kind": "team"}
+        directory[account.name] = sorted(
+            found.values(), key=lambda entry: (entry["kind"] != "person", (entry["name"] or entry["id"]).lower()))
+    if any(directory.values()):
+        DIRECTORY_FILE.write_text(json.dumps(directory, indent=1))
+    return directory
+
+
+def people_to_ask(account, repo, number, people):
+    """Which of the people this PR still needs asking: not already asked, not approving, not me."""
+    view = json.loads(account.run(["gh", "pr", "view", str(number), "-R", repo, "--json", "reviewRequests,latestReviews"],
+                                  cached=False))
+    asked = set()
+    for request in view["reviewRequests"]:
+        asked.update(str(value).lower() for value in (request.get("login"), request.get("slug"), request.get("name")) if value)
+    approved = {(r.get("author") or {}).get("login", "").lower() for r in view["latestReviews"] if r["state"] == "APPROVED"}
+    return [person for person in people
+            if person.lower() != account.login.lower() and person.lower() not in approved
+            and person.lower() not in asked and person.lower().split("/")[-1] not in asked]
+
+
+def ask_people(account, people):
+    """Requests a review from each person on every open, non-draft PR of mine that still needs them."""
+    prs = [pr for pr in account.search("author:@me", cached=False) if not pr["isDraft"]]
+
+    def ask(pr):
+        repo, number = pr["repository"]["nameWithOwner"], pr["number"]
+        outcome = {"key": f"{repo}#{number}", "title": pr["title"], "asked": []}
+        try:
+            missing = people_to_ask(account, repo, number, people)
+            if missing:
+                fields = [arg for person in missing for arg in
+                          ("-f", f"team_reviewers[]={person.split('/')[1]}" if "/" in person else f"reviewers[]={person}")]
+                account.run(["gh", "api", "-X", "POST", f"repos/{repo}/pulls/{number}/requested_reviewers", *fields,
+                             "--silent"], cached=False)
+                outcome["asked"] = missing
+        except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError, KeyError) as error:
+            outcome["error"] = str(error).strip().splitlines()[-1][:300]
+        return outcome
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        outcomes = list(pool.map(ask, prs))
+    forget_gh_answers()
+    return outcomes
+
+
 def account_view(account, done, reviews, generating):
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -572,7 +656,7 @@ def inbox(fresh=False):
         pruned = {k: v for k, v in current.items() if k in open_keys}
         if pruned != current and not any(view.get("error") for view in views):
             DONE_FILE.write_text(json.dumps(pruned, indent=1))
-    return {"accounts": views, "reviewers": reviewers.choices()}
+    return {"accounts": views, "reviewers": reviewers.choices(), "people": reviewers.load_settings()["people"]}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -609,7 +693,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, (HERE / "settings.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/api/settings":
             return self.send(200, {"catalog": reviewers.catalog(), "settings": reviewers.load_settings(),
+                                   "accounts": [{"name": a.name, "login": a.login} for a in accounts()],
                                    "auto_intervals": reviewers.AUTO_INTERVALS})
+        if path == "/api/people-directory":
+            return self.send(200, {"people": people_directory(fresh=parse_qs(url.query).get("fresh") == ["1"])})
         if path == "/api/my-review":
             try:
                 return self.send(200, {"review": my_review(parse_qs(urlparse(self.path).query).get("key", [""])[0])})
@@ -717,6 +804,26 @@ class Handler(BaseHTTPRequestHandler):
         AUTO.settings_changed()
         return self.send(200, {"settings": settings})
 
+    def save_people(self, body):
+        people, account = body.get("people"), body.get("account")
+        if not isinstance(people, list) or account not in {a.name for a in accounts()}:
+            return self.send(400, {"error": "bad people or account"})
+        try:
+            settings = reviewers.save_people(account, people)
+        except reviewers.ReviewerError as error:
+            return self.send(400, {"error": str(error)})
+        return self.send(200, {"settings": settings})
+
+    def ask_people(self, body):
+        account = next((a for a in accounts() if a.name == body.get("account")), None)
+        people = reviewers.load_settings()["people"].get(account.name if account else "", [])
+        if not account or not people:
+            return self.send(400, {"error": "no such account, or no people for it in settings"})
+        try:
+            return self.send(200, {"prs": ask_people(account, people)})
+        except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
+            return self.send(502, {"error": str(error)})
+
     def thread_reply(self, name, thread, text):
         """Replies in a GitHub thread this page follows, as the account that owns the repo."""
         if not re.fullmatch(r"c\d+", thread) or thread not in page_db.load(name)["collections"].get("threads", {}):
@@ -773,7 +880,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlparse(self.path).path
         page_api = PAGE_API_RE.match(path)
-        allowed = path in ("/api/done", "/api/generate", "/api/settings", "/api/style") or (page_api and page_api.group(2) != "db")
+        allowed = path in ("/api/done", "/api/generate", "/api/settings", "/api/style", "/api/people", "/api/ask-people") or (page_api and page_api.group(2) != "db")
         # Custom header forces a CORS preflight, so other sites can't write here, post to GitHub or start sessions.
         if not allowed or not self.local_host() or self.headers.get("X-PR-Review") != "1":
             return self.send(404, {"error": "not found"})
@@ -790,6 +897,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.save_settings(body)
         if path == "/api/style":
             return self.save_style(body)
+        if path == "/api/people":
+            return self.save_people(body)
+        if path == "/api/ask-people":
+            return self.ask_people(body)
         if path == "/api/generate":
             return self.generate(body.get("key", ""), repo, number, body.get("mode"), body.get("reviewer"))
         sha = body.get("sha")
