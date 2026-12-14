@@ -476,7 +476,7 @@ def list_reviewing(account, done, reviews, generating):
                 merged[(pr["repository"]["nameWithOwner"], pr["number"])] = pr
     with ThreadPoolExecutor(max_workers=8) as pool:
         prs = list(pool.map(lambda pr: pr_details(account, pr, done, reviews, generating), merged.values()))
-    return sorted(prs, key=lambda p: p["createdAt"])
+    return sorted((p for p in prs if not BUTTONS.just_approved(p["key"], p["sha"])), key=lambda p: p["createdAt"])
 
 
 def unresolved_threads(account, repo, number):

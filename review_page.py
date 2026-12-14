@@ -302,7 +302,8 @@ TOOLS = r"""
         event.preventDefault();
       }
     }, true);
-    async function check() {
+    const inbox = window.BroadcastChannel ? new BroadcastChannel("pr-review") : null;
+    async function check(justSubmitted = false) {
       try {
         const res = await fetch("/api/my-review?key=" + encodeURIComponent(KEY), { cache: "no-store" });
         if (!res.ok) return;
@@ -310,12 +311,13 @@ TOOLS = r"""
         approved = review && review.state === "APPROVED" && /^https:\/\/github\.com\//.test(review.url || "") ? review
           : review && review.state === "APPROVED" ? { ...review, url: "" } : null;
         apply();
+        if (justSubmitted && approved && inbox) inbox.postMessage({ approved: KEY });
       } catch (error) {
         console.error(error);
       }
     }
     check();
-    new MutationObserver(() => { if (/Approved|submitted|Submitted/.test(reviewBox.querySelector(".post-status")?.textContent || "")) check(); })
+    new MutationObserver(() => { if (/Approved|submitted|Submitted/.test(reviewBox.querySelector(".post-status")?.textContent || "")) check(true); })
       .observe(reviewBox, { subtree: true, childList: true, characterData: true });
     document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
   }
@@ -1043,6 +1045,9 @@ def parse(text):
     return kind, dict(FIELD_RE.findall(head)), body.strip()
 
 
+APPROVAL_LAG_SECONDS = 10 * 60
+
+
 class Buttons:
     """Runs each press once and records its outcome. start_session(repo, number) and
     session_running(repo, number) come from the inbox, which owns background sessions."""
@@ -1052,6 +1057,7 @@ class Buttons:
         self.session_running = session_running
         self.wrote_to_github = wrote_to_github
         self.asks = set()
+        self.approved = {}
         self.sessions = {}
         self.synced = {}
         self.lock = threading.Lock()
@@ -1136,7 +1142,14 @@ class Buttons:
                                 input=body, capture_output=True, text=True, timeout=120)
         if result.returncode != 0:
             raise RuntimeError(result.stderr.strip() or "submit_review.py failed")
+        if event == "APPROVE":
+            self.approved[f"{repo}#{number}"] = (commit, time.monotonic())
         return result.stdout.strip().splitlines()[-1]
+
+    def just_approved(self, key, head):
+        """Whether I approved this PR at this commit moments ago: GitHub's search lists it a little longer."""
+        commit, at = self.approved.get(key, (None, 0))
+        return commit == head and time.monotonic() - at < APPROVAL_LAG_SECONDS
 
     def watch_asks(self):
         while True:

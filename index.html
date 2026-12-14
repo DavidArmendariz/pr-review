@@ -415,6 +415,22 @@ document.addEventListener("toggle", event => {
   const id = event.target.dataset?.section;
   if (id) toggled.set(id, event.target.open);
 }, true);
+// A review page, open in its own tab, says when I approve there: that row goes, without reloading the list.
+function dropApproved(key) {
+  if (!prs.some(p => p.key === key)) return;
+  accountsData.forEach(account => { account.prs = account.prs.filter(p => p.key !== key); });
+  prs = accountsData.flatMap(a => a.prs);
+  try {
+    const last = JSON.parse(localStorage.getItem(LAST_KEY) || "null");
+    if (last && last.body) localStorage.setItem(LAST_KEY, JSON.stringify({ ...last, body: { ...last.body, accounts: accountsData } }));
+  } catch (error) {
+    console.error(error);
+  }
+  render();
+}
+if (window.BroadcastChannel) {
+  new BroadcastChannel("pr-review").onmessage = event => { if (event.data && event.data.approved) dropApproved(event.data.approved); };
+}
 document.getElementById("refresh").onclick = async event => {
   const button = event.currentTarget;
   button.disabled = true;
