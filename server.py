@@ -12,6 +12,9 @@ PRs with what needs you. Review pages come from reviews/index.json, which the sk
 Generate / Update review start the skill with `claude --bg` under that account's Claude config,
 inside the repo checkout. "Done" marks and running generations live in state/.
 
+With "Generate reviews automatically" on in Settings, AutoGenerate checks GitHub every few minutes
+and starts the default reviewer on PRs that newly ask for your review by name.
+
 Review pages open from here (/review/<repo-name>-<n>), and their buttons are answered here:
 see review_page.py.
 """
@@ -24,6 +27,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -42,6 +46,9 @@ STATE_DIR = HERE / "state"
 STATE_DIR.mkdir(exist_ok=True)
 DONE_FILE = STATE_DIR / "done.json"
 GEN_FILE = STATE_DIR / "generating.json"
+AUTO_FILE = STATE_DIR / "auto.json"
+AUTO_MAX_RUNNING = 2
+AUTO_OFF_RECHECK_SECONDS = 60
 REVIEWS_INDEX = review_config.REVIEWS_DIR / "index.json"
 DONE_LOCK = threading.Lock()
 GEN_LOCK = threading.Lock()
@@ -109,8 +116,9 @@ class Account:
     def gh_json(self, args):
         return json.loads(self.run(["gh", *args]))
 
-    def search(self, query):
-        return self.gh_json(["search", "prs", query, "--state=open", "--json", SEARCH_FIELDS, "--limit", "100"])
+    def search(self, query, cached=True):
+        args = ["gh", "search", "prs", query, "--state=open", "--json", SEARCH_FIELDS, "--limit", "100"]
+        return json.loads(self.run(args, cached=cached))
 
 
 def accounts():
@@ -247,6 +255,91 @@ def start_review(key, repo, number, mode, reviewer=None):
                       "from_commit": review_entry(reviews, key).get("commit")}
         GEN_FILE.write_text(json.dumps(state, indent=1))
     return run["id"]
+
+
+class AutoGenerate:
+    """Starts the default reviewer on PRs that newly ask for my review by name, without a press.
+
+    Only direct requests on non-draft PRs in a repo with a local checkout, with activity since the
+    switch was turned on, and no review page yet. Each head commit is tried once (state/auto.json),
+    so a run that failed isn't started again every check, and at most AUTO_MAX_RUNNING reviews run
+    at a time: the rest wait for a later check. Like Generate, it posts nothing to GitHub."""
+
+    def __init__(self):
+        self.wake = threading.Event()
+
+    def start(self):
+        threading.Thread(target=self.loop, daemon=True).start()
+
+    def settings_changed(self):
+        self.wake.set()
+
+    def loop(self):
+        while True:
+            settings = reviewers.load_settings()
+            if settings["auto_generate"]:
+                try:
+                    self.check(settings)
+                except Exception:  # noqa: BLE001 - one bad check must not end the loop for good
+                    traceback.print_exc()
+                wait = settings["auto_interval_minutes"] * 60
+            else:
+                wait = AUTO_OFF_RECHECK_SECONDS
+            self.wake.wait(wait)
+            self.wake.clear()
+
+    def check(self, settings):
+        with DONE_LOCK:
+            done = read_json(DONE_FILE)
+        tried = read_json(AUTO_FILE)
+        requested_keys, complete = set(), True
+        for account in accounts():
+            try:
+                requested = account.search("user-review-requested:@me", cached=False)
+            except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
+                print(f"[pr-review] auto: couldn't list {account.name}'s review requests: {error}")
+                complete = False
+                continue
+            for pr in requested:
+                key = f"{pr['repository']['nameWithOwner']}#{pr['number']}"
+                requested_keys.add(key)
+                if self.wanted(account, pr, key, settings.get("auto_since")):
+                    self.consider(account, pr, key, done, tried)
+        if complete:
+            tried = {key: sha for key, sha in tried.items() if key in requested_keys}
+        if tried != read_json(AUTO_FILE):
+            AUTO_FILE.write_text(json.dumps(tried, indent=1))
+
+    def wanted(self, account, pr, key, since):
+        repo = pr["repository"]["nameWithOwner"]
+        if pr["isDraft"] or pr["author"]["login"] == account.login or repo not in account.repos:
+            return False
+        if since and datetime.datetime.fromisoformat(pr["updatedAt"]) < datetime.datetime.fromisoformat(since):
+            return False
+        return key not in read_json(REVIEWS_INDEX)
+
+    def consider(self, account, pr, key, done, tried):
+        repo, number = pr["repository"]["nameWithOwner"], str(pr["number"])
+        running = generating_state(read_json(REVIEWS_INDEX))
+        if key in running or len(running) >= AUTO_MAX_RUNNING:
+            return
+        try:
+            head = account.run(["gh", "pr", "view", number, "-R", repo, "--json", "headRefOid", "--jq", ".headRefOid"],
+                               cached=False).strip()
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            print(f"[pr-review] auto: couldn't read {key}: {error}")
+            return
+        if tried.get(key) == head or done.get(key) == head:
+            return
+        tried[key] = head
+        try:
+            run_id = start_review(key, repo, number, "rebuild")
+            print(f"[pr-review] auto: started a review of {key} at {head[:8]} ({run_id})")
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            print(f"[pr-review] auto: couldn't start a review of {key}: {error}")
+
+
+AUTO = AutoGenerate()
 
 
 def local_review_url(repo, number):
@@ -515,7 +608,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/settings":
             return self.send(200, (HERE / "settings.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/api/settings":
-            return self.send(200, {"catalog": reviewers.catalog(), "settings": reviewers.load_settings()})
+            return self.send(200, {"catalog": reviewers.catalog(), "settings": reviewers.load_settings(),
+                                   "auto_intervals": reviewers.AUTO_INTERVALS})
         if path == "/api/my-review":
             try:
                 return self.send(200, {"review": my_review(parse_qs(urlparse(self.path).query).get("key", [""])[0])})
@@ -613,10 +707,14 @@ class Handler(BaseHTTPRequestHandler):
         enabled = body.get("enabled")
         if not isinstance(enabled, list) or not isinstance(body.get("default"), str):
             return self.send(400, {"error": "bad settings"})
+        auto, minutes = body.get("auto_generate"), body.get("auto_interval_minutes")
+        if auto not in (None, True, False) or not (minutes is None or type(minutes) is int):
+            return self.send(400, {"error": "bad settings"})
         try:
-            settings = reviewers.save_settings(body["default"], [str(r) for r in enabled])
+            settings = reviewers.save_settings(body["default"], [str(r) for r in enabled], auto, minutes)
         except reviewers.ReviewerError as error:
             return self.send(400, {"error": str(error)})
+        AUTO.settings_changed()
         return self.send(200, {"settings": settings})
 
     def thread_reply(self, name, thread, text):
@@ -726,6 +824,7 @@ if __name__ == "__main__":
     print(f"PR review inbox on http://127.0.0.1:{PORT} (settings: {review_config.config_path()})")
     BUTTONS.start()
     CHAT.recover()
+    AUTO.start()
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     server.daemon_threads = True
     server.serve_forever()

@@ -47,6 +47,17 @@ Claude runs are `claude --bg` sessions (`claude attach <id>`); Grok and Codex ru
 child processes of the inbox with a log link on the row. Grok and Codex send the code they
 read to their own providers: check that's allowed for each repo.
 
+## Automatic reviews
+
+Off by default. With **Generate reviews automatically** on in Settings, the inbox checks GitHub
+every few minutes (2 to 30, your choice) and starts the default reviewer on PRs that ask for your
+review by name, so the page is ready when you open the inbox. It skips drafts, team requests,
+assignments, repos without a local checkout, and requests that were already waiting when you
+switched it on, unless they get new activity. At most 2 reviews run at a time, and each commit is
+tried once (`state/auto.json`), so a failed run waits for a new commit or a press on Generate.
+Nothing is posted to GitHub. It only works while `server.py` is running, and it sends every such
+PR to the default reviewer's provider without asking per PR.
+
 ## Demo video
 
 **Record demo** on a review page runs the PR's code in an isolated copy of the app on this

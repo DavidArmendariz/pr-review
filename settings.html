@@ -27,6 +27,9 @@
     border-radius: 7px; padding: 6px 10px; width: 100%; }
   select { appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2393a0b0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 9px center; padding-right: 28px; width: auto; min-width: 320px; max-width: 100%; cursor: pointer; }
   select:focus, input[type=search]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .check.every { margin-top: 10px; cursor: default; }
+  .check select { min-width: 0; }
   .list { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
   .item { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--border); }
   .item:first-child { border-top: none; }
@@ -82,6 +85,16 @@
   </div>
 
   <div class="section">
+    <h2>Generate reviews automatically</h2>
+    <p class="hint">When a PR asks for your review by name, the default reviewer starts on it without a press, so
+      the page is ready when you open the inbox. Skips drafts, team requests, and requests that were already
+      waiting when you switched this on, unless they get new activity. At most 2 reviews run at a time. Nothing is
+      posted to GitHub. Works only while the inbox is running.</p>
+    <label class="check"><input type="checkbox" id="auto"> Review new requests automatically</label>
+    <label class="check every">Check GitHub every <select id="auto-interval"></select></label>
+  </div>
+
+  <div class="section">
     <h2>Reviewers in the dropdowns</h2>
     <p class="hint">The models the inbox and review pages offer.</p>
     <div class="list" id="enabled"></div>
@@ -123,6 +136,9 @@ let byId = new Map();
 let enabled = [];
 let current = null;
 let active = 0;
+let auto = false;
+let autoMinutes = 5;
+let autoIntervals = [5];
 
 const modelName = m => m.label.split(" · ").slice(1).join(" · ");
 const toolTag = m => `<span class="tool">${esc(m.engine_label)}</span>`;
@@ -133,8 +149,18 @@ function render() {
   document.getElementById("enabled").innerHTML = enabled.map(id => byId.get(id) || { id, label: id, engine_label: "?", model: id })
     .map(m => `<div class="item">${toolTag(m)}<span class="name">${esc(modelName(m) || m.model)}<span class="id">${esc(m.model)}</span></span>
       ${m.id === current ? '<span class="badge">Default</span>' : `<button class="link" data-remove="${esc(m.id)}">Remove</button>`}</div>`).join("");
+  document.getElementById("auto").checked = auto;
+  document.getElementById("auto-interval").innerHTML = autoIntervals
+    .map(m => `<option value="${m}" ${m === autoMinutes ? "selected" : ""}>${m} minutes</option>`).join("");
   renderResults();
   renderBrowse();
+}
+
+function applySettings(settings) {
+  enabled = settings.enabled;
+  current = settings.default;
+  auto = settings.auto_generate;
+  autoMinutes = settings.auto_interval_minutes;
 }
 
 function renderBrowse() {
@@ -175,11 +201,10 @@ async function save() {
   status("Saving…");
   try {
     const res = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json", "X-PR-Review": "1" },
-      body: JSON.stringify({ default: current, enabled }) });
+      body: JSON.stringify({ default: current, enabled, auto_generate: auto, auto_interval_minutes: autoMinutes }) });
     const body = await res.json();
     if (!res.ok) throw new Error(body.error);
-    enabled = body.settings.enabled;
-    current = body.settings.default;
+    applySettings(body.settings);
     render();
     status("Saved", "ok");
   } catch (error) {
@@ -199,6 +224,8 @@ function add(id) {
 }
 
 document.getElementById("default").addEventListener("change", event => { current = event.target.value; render(); save(); });
+document.getElementById("auto").addEventListener("change", event => { auto = event.target.checked; save(); });
+document.getElementById("auto-interval").addEventListener("change", event => { autoMinutes = Number(event.target.value); save(); });
 document.getElementById("find").addEventListener("input", () => { active = 0; renderResults(); });
 document.getElementById("find").addEventListener("keydown", event => {
   const rows = [...document.querySelectorAll("#results [data-add]")];
@@ -228,8 +255,8 @@ async function loadSettings() {
     const body = await (await fetch("/api/settings")).json();
     catalog = body.catalog;
     byId = new Map(catalog.map(m => [m.id, m]));
-    enabled = body.settings.enabled;
-    current = body.settings.default;
+    autoIntervals = body.auto_intervals;
+    applySettings(body.settings);
     render();
   } catch (error) {
     console.error(error);

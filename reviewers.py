@@ -8,6 +8,7 @@ records about it: Claude runs go through `claude --bg` (follow with `claude atta
 Codex runs are child processes whose output goes to state/runs/<id>.log.
 """
 
+import datetime
 import json
 import os
 import re
@@ -42,7 +43,11 @@ CLAUDE_MODELS = [
 DEFAULT_SETTINGS = {
     "default": "grok:gemini-4-neon-high",
     "enabled": ["grok:gemini-4-neon-high", "claude:opus", "codex:gpt-6-luna"],
+    "auto_generate": False,
+    "auto_interval_minutes": 5,
+    "auto_since": None,
 }
+AUTO_INTERVALS = (2, 5, 10, 15, 30)
 GROK_LINE_RE = re.compile(r"^[-*] (\S+)(?: \(default\))?$")
 PROCESSES = {}
 
@@ -130,16 +135,29 @@ def load_settings():
     return settings
 
 
-def save_settings(default, enabled):
+def save_settings(default, enabled, auto_generate=None, auto_interval_minutes=None):
+    """Saves the reviewers and, when given, the automatic-review switch and how often it checks.
+
+    Switching it on stamps auto_since: only PRs with activity after that moment are generated
+    automatically, so the requests already waiting don't all start at once."""
     known = {entry["id"] for entry in catalog()}
     enabled = [reviewer for reviewer in dict.fromkeys(enabled) if reviewer in known]
     if default not in known:
         raise ReviewerError(f"unknown reviewer {default!r}")
     if default not in enabled:
         enabled.insert(0, default)
+    if auto_interval_minutes is not None and auto_interval_minutes not in AUTO_INTERVALS:
+        raise ReviewerError(f"check every {', '.join(map(str, AUTO_INTERVALS))} minutes")
     with LOCK:
+        settings = {**load_settings(), "default": default, "enabled": enabled}
+        if auto_interval_minutes is not None:
+            settings["auto_interval_minutes"] = auto_interval_minutes
+        if auto_generate is not None:
+            if auto_generate and not settings["auto_generate"]:
+                settings["auto_since"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+            settings["auto_generate"] = auto_generate
         STATE_DIR.mkdir(exist_ok=True)
-        SETTINGS_FILE.write_text(json.dumps({"default": default, "enabled": enabled}, indent=1))
+        SETTINGS_FILE.write_text(json.dumps(settings, indent=1))
     return load_settings()
 
 
