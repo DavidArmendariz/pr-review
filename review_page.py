@@ -961,6 +961,25 @@ THREAD_REPLY = r"""
 """
 
 
+SUBTITLES = r"""
+<style>
+  section.video video::cue { font: 500 19px/1.35 -apple-system, "Segoe UI", sans-serif; background: rgba(12, 14, 13, .85); color: #f4f6f5; }
+</style>
+<script>
+(() => {
+  // Subtitles, not captions drawn into the frames, so the player keeps them above its controls.
+  const video = document.querySelector("section.video video");
+  if (!video) return;
+  const track = document.createElement("track");
+  Object.assign(track, { kind: "captions", srclang: "en", label: "Captions", default: true,
+    src: location.pathname.replace(/\/$/, "") + "/video.vtt" });
+  track.addEventListener("load", () => { track.track.mode = "showing"; });
+  video.append(track);
+})();
+</script>
+"""
+
+
 THEME = r"""
 <script>(() => { const l = document.createElement("link"); l.rel = "icon"; l.type = "image/svg+xml"; l.href = "/favicon.svg"; document.head.append(l); })();</script>
 <style>
@@ -1037,7 +1056,7 @@ def render(name):
         key = json.dumps(f"{page[0]}#{page[1]}").replace("<", "\\u003c")
         if "<title" not in html.lower():
             html = html.replace("</style>", f"</style><title>PR {page[1]} review</title>", 1)
-        tools = THEME + LEAN + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key) + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name)).replace("__PAGE_BUILT__", json.dumps(page_built(name)))
+        tools = THEME + SUBTITLES + LEAN + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key) + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name)).replace("__PAGE_BUILT__", json.dumps(page_built(name)))
         end = html.lower().rfind("</body>")
         html = html[:end] + tools + html[end:] if end >= 0 else html + tools
     if html.lstrip()[:9].lower() == "<!doctype":

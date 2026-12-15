@@ -894,6 +894,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path.startswith("/review/") and path.endswith("/video.mp4"):
                 return self.send_video(path[len("/review/"):-len("/video.mp4")])
+            if path.startswith("/review/") and path.endswith("/video.vtt"):
+                name = path[len("/review/"):-len("/video.vtt")]
+                subtitles = review_page.source(name).with_suffix(".vtt")
+                if not subtitles.is_file():
+                    return self.send(404, {"error": "no subtitles"})
+                return self.send(200, subtitles.read_bytes(), "text/vtt; charset=utf-8")
             if path.startswith("/review/") and path.endswith("/demo.mp4"):
                 return self.send_video(path[len("/review/"):-len("/demo.mp4")], ".demo.mp4")
             if path.startswith("/review/"):

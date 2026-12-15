@@ -4,12 +4,13 @@
 Usage: review_video.py <owner/repo> <number> [--force]
 
 Reads, in <reviews_dir>:
-  <repo-name>-<n>.scene.html   the diagram at 1600x900 (leave the bottom 140px clear for captions), with
+  <repo-name>-<n>.scene.html   the diagram at 1600x900 (leave the bottom 140px clear for subtitles), with
                                `window.show(i)` that shows everything up to step i and highlights step i
   <repo-name>-<n>.steps.json   [{"caption": "...", "pronounce": {"CSV": "C S V"}}, ...], 4 to 8 steps.
                                The caption is shown and spoken word for word; the optional
                                `pronounce` map only respells words for the voice.
-Writes <repo-name>-<n>.mp4 (H.264 + AAC) and <repo-name>-<n>.video.json ({fingerprint, seconds, steps}).
+Writes <repo-name>-<n>.mp4 (H.264 + AAC), <repo-name>-<n>.vtt (the captions as subtitles, so the player
+draws them above its controls instead of under them) and <repo-name>-<n>.video.json ({fingerprint, seconds, steps}).
 Skips the render when the scene and steps are unchanged since the last one, unless --force.
 
 Each step is a still of the scene after show(i), held while its caption is spoken. The voice is
@@ -62,20 +63,15 @@ FRAME = """<!doctype html><html><head><meta charset="utf-8">
 <style>
   html, body { margin: 0; width: %(w)dpx; height: %(h)dpx; overflow: hidden; }
   #scene { position: absolute; inset: 0; }
-  #caption { position: absolute; left: 0; right: 0; bottom: 0; min-height: 130px; box-sizing: border-box;
-    padding: 18px 90px; display: flex; align-items: center; justify-content: center; text-align: center;
-    background: rgba(12, 14, 13, .88); color: #f4f6f5; font: 500 30px/1.3 -apple-system, "Segoe UI", sans-serif; }
   #counter { position: absolute; right: 24px; top: 18px; font: 500 18px -apple-system, sans-serif; color: #8a948f; }
 </style></head><body>
 <div id="scene">%(scene)s</div>
 <div id="counter"></div>
-<div id="caption"></div>
 <script>
-  // In a function of its own: a scene's script may declare any name (STEPS, i) without breaking the captions.
+  // In a function of its own: a scene's script may declare any name (STEPS, i) without breaking the counter.
   (function () {
     const steps = %(steps)s;
     const index = Math.max(0, Math.min(steps.length - 1, parseInt(location.hash.slice(1) || "0", 10)));
-    document.getElementById("caption").textContent = steps[index].caption;
     document.getElementById("counter").textContent = (index + 1) + " / " + steps.length;
     try { if (typeof window.show === "function") window.show(index); } catch (error) { console.error(error); }
   })();
@@ -218,6 +214,11 @@ def segment(still, audio, seconds, out):
          "-c:a", "aac", "-ar", "48000", "-ac", "1", str(out)])
 
 
+def timestamp(seconds):
+    whole, millis = divmod(round(seconds * 1000), 1000)
+    return f"{whole // 3600:02d}:{whole % 3600 // 60:02d}:{whole % 60:02d}.{millis:03d}"
+
+
 def load_steps(path):
     steps = json.loads(path.read_text())
     if not isinstance(steps, list) or not steps or not all(isinstance(s, dict) and s.get("caption") for s in steps):
@@ -238,20 +239,20 @@ def render(repo, number, force=False):
     reviews = review_config.REVIEWS_DIR
     name = f"{repo.split('/')[1]}-{number}"
     scene_path, steps_path = reviews / f"{name}.scene.html", reviews / f"{name}.steps.json"
-    out, meta_path = reviews / f"{name}.mp4", reviews / f"{name}.video.json"
+    out, meta_path, subtitles = reviews / f"{name}.mp4", reviews / f"{name}.video.json", reviews / f"{name}.vtt"
     if not scene_path.exists() or not steps_path.exists():
         raise VideoError(f"write {scene_path.name} and {steps_path.name} first")
     steps = load_steps(steps_path)
     fingerprint = hashlib.sha256(scene_path.read_bytes() + steps_path.read_bytes()).hexdigest()
     previous = json.loads(meta_path.read_text()) if meta_path.exists() else {}
-    if not force and out.exists() and previous.get("fingerprint") == fingerprint:
+    if not force and out.exists() and subtitles.exists() and previous.get("fingerprint") == fingerprint:
         return {**previous, "skipped": True}
     with tempfile.TemporaryDirectory() as tmp, Voice() as voice:
         work = Path(tmp)
         frame = work / "frame.html"
         frame.write_text(FRAME % {"w": WIDTH, "h": HEIGHT, "scene": scene_path.read_text(),
                                   "steps": json.dumps(steps).replace("</", "<\\/")})
-        segments = []
+        segments, cues, start = [], [], 0.0
         for index, step in enumerate(steps):
             still, audio, clip = work / f"{index}.png", work / f"{index}.wav", work / f"{index}.mp4"
             screenshot(frame, index, still, work / "chrome")
@@ -259,10 +260,13 @@ def render(repo, number, force=False):
             seconds = (spoken if spoken is not None else len(step["caption"].split()) / WORDS_PER_SECOND) + HOLD_SECONDS
             segment(still, audio if spoken is not None else None, seconds, clip)
             segments.append(clip)
+            cues.append(f"{index + 1}\n{timestamp(start)} --> {timestamp(start + seconds)}\n{step['caption']}\n")
+            start += seconds
         listing = work / "list.txt"
         listing.write_text("".join(f"file '{clip}'\n" for clip in segments))
         run([ffmpeg(), "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
              "-c", "copy", "-movflags", "+faststart", str(out)])
+    subtitles.write_text("WEBVTT\n\n" + "\n".join(cues))
     streams = run([ffmpeg("ffprobe"), "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(out)])
     seconds = float(run([ffmpeg("ffprobe"), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(out)]))
     meta = {"fingerprint": fingerprint, "seconds": round(seconds, 1), "steps": len(steps),

@@ -430,7 +430,7 @@ it once it exists.
    `<style>`, the markup, a `<script>`) for a 1600x900 frame, dark background (`#111418`,
    boxes `#1a1e24` with `#2a3039` borders, text `#e6e9ee`, accent `#6c9cf0`, the inbox's
    colours), bottom 140px
-   left empty for the caption bar the renderer adds. **Keep it simple enough to read at a
+   left empty for the subtitles the player draws there. **Keep it simple enough to read at a
    glance:**
    - **At most 5 boxes.** Merge or drop parts until it fits; the video tells the story,
      it isn't the full architecture.
@@ -455,7 +455,7 @@ it once it exists.
    video under about 60 seconds.
 3. **Render:** `python3 <skill dir>/review_video.py <repo> <n>` (add `--force` to redo an
    unchanged scene). It prints `{seconds, steps, voice, has_audio}` and writes
-   `<repo-name>-<n>.mp4`. It skips the render when the scene and steps are unchanged.
+   `<repo-name>-<n>.mp4` plus `<repo-name>-<n>.vtt`, the captions as subtitles the page shows above the player's controls. It skips the render when the scene and steps are unchanged.
 4. **Check it:** `has_audio` must be true unless it says the voice is off. If you can read
    images, look at one still (`ffmpeg -ss <seconds/2> -i <mp4> -frames:v 1 /tmp/f.png`): no
    overlapping boxes, no text cut off, the caption readable. Fix the scene and re-render.
