@@ -176,7 +176,8 @@ and the code on master:
   Reuse the same numbers in the findings' examples so I only learn one story.
 - **Bigger picture:** the effort this PR is one step of, in 2-3 sentences: what the team
   is building and why (the business reason), what already shipped (PR numbers and titles),
-  and where this PR fits. This is what I'm missing most when the PR is someone else's.
+  and where this PR fits. Say what each earlier PR did from its own title and diff, one clause
+  per PR; never fold several PRs into one summary that credits one with another's work. This is what I'm missing most when the PR is someone else's.
 - **Background:** how this part of the system works today, before the PR: what the
   pieces are, who calls whom, why it exists. Read the code on the base branch and any AGENTS.md / CLAUDE.md
   near it; this is where most of my missing context is.
