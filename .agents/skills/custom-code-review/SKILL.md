@@ -150,6 +150,12 @@ Bots listed in `noise_logins` in the config are already dropped.
   `gh pr diff <PR> -R <repo>`. For callers and related code, grep on master
   (`git -C <repo_path> grep <symbol> origin/<base>`) and in `FETCH_HEAD`.
 - **Stacked PRs:** if `base` isn't `master`, say so, and review only this PR's diff.
+- **The bigger effort:** I usually don't know what the author's team is working on, so find
+  out. From the ticket, read its parent issue and project (`get_issue` on the parent, the
+  project's description) and skim the project's other issues. Find the earlier PRs in the same
+  effort: `git -C <repo_path> log origin/<base> --format='%h %s' -15 -- <the PR's main files>`
+  and `gh pr list -R <repo> --author <author> --state all --limit 15`. Note which shipped,
+  which are open, and what the ticket or project says comes next.
 
 ## 3. Understand the PR
 
@@ -168,6 +174,9 @@ and the code on master:
 - **Worked example:** one concrete scenario with real-looking numbers (dollars, counts),
   shown as a small table of the records or balances before and after the PR's code runs.
   Reuse the same numbers in the findings' examples so I only learn one story.
+- **Bigger picture:** the effort this PR is one step of, in 2-3 sentences: what the team
+  is building and why (the business reason), what already shipped (PR numbers and titles),
+  and where this PR fits. This is what I'm missing most when the PR is someone else's.
 - **Background:** how this part of the system works today, before the PR: what the
   pieces are, who calls whom, why it exists. Read the code on the base branch and any AGENTS.md / CLAUDE.md
   near it; this is where most of my missing context is.
@@ -257,7 +266,7 @@ first sentence must stand alone.
 
 **Writing rules for the whole page** (they override anything below that conflicts):
 - **Short.** Less is better: if a sentence doesn't change what I'd do, cut it. Budgets:
-  Start here ≤120 words, and its table only when a finding needs the terms; What it does ≤3
+  Start here ≤200 words plus at most 2 snippets, and its table only when a finding needs the terms; What it does ≤3
   Fix bullets; each In plain words box 3 bullets (**What happens**, **Fix**, **Breaks
   anything today?**) of ≤25 words, plus an **Example** bullet only when the problem can't
   be understood without one; verdict ≤2 sentences, the first one a complete answer.
@@ -265,7 +274,8 @@ first sentence must stand alone.
   box. Use a comma, a colon or a full stop.
 - **Don't repeat.** Say each thing once: a point in the verdict isn't restated in the
   summary, a finding's detail isn't repeated in What it does.
-- **No code words outside Technical detail.** Outside the folded Technical detail, the Post
+- **No code words outside Technical detail.** The one exception is Start here's snippets
+  (below), which show the code a name stands for. Outside them, the folded Technical detail, the Post
   to PR drafts and the review box (those go to developers), never write class, method,
   column, flag, event or symbol names, and never lists like "wire_rows: issuer, commission".
   Say what the thing does in plain words ("the step that repays IOUs only looks at issuer
@@ -282,12 +292,18 @@ first sentence must stand alone.
    Verdict). It sticks on the left at 1180px and wider and hides below that, where the
    header links remain. Copy the markup and the `.layout`/`.side` CSS from `reference-page.html`.
 2. **Start here** (`<h2 id="start">`, `<section class="start">`): the zero-context primer
-   from step 3, in plain words. One short paragraph on what the subsystem is, how its
+   from step 3, in plain words. First **The bigger picture** (`<h3>`): the effort, the PRs
+   before this one and where this one fits, from step 3. Then one short paragraph on what the subsystem is, how its
    records are stored and how a record is written and undone (business terms, no code
    names); a small table of the concepts the findings use (e.g. the accounts money moves
    between, each with a one-line meaning); then the **Example used on this page** as a
    table of balances or records before → after. It replaces a separate Background and
    Key terms list.
+   Then **How it works today in code**: 1 or 2 snippets of at most 10 lines each from the
+   base branch, the entry point and the piece the PR changes, each after one plain sentence
+   saying what it does and linked as `path:line`. Pick the code that makes the rest of the
+   page click, not the diff (that's in the findings). Each term the snippets show gets its
+   plain name from the table, so the page's plain words map back to code.
 3. **What it does:** Problem (1-2 sentences), Fix (≤3 bullets), Watch out for (deploy
    order, stacked PRs, flags; omit if none). Plain words; file paths belong in the
    findings' Technical detail.
