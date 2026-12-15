@@ -79,7 +79,7 @@ PAGE_COLLECTIONS = ("requests", "threads", "ignored")
 DOC_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,120}$")
 
 SEARCH_FIELDS = "number,title,repository,author,url,updatedAt,createdAt,isDraft"
-VIEW_FIELDS = "headRefOid,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup,latestReviews"
+VIEW_FIELDS = "headRefOid,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup,latestReviews,reviewRequests"
 # A cancelled run was superseded or stopped (e.g. a workflow concurrency group), not broken.
 FAILED = {"FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}
 PENDING = {"PENDING", "IN_PROGRESS", "QUEUED", "EXPECTED", "WAITING", "REQUESTED"}
@@ -500,6 +500,7 @@ def pr_details(account, pr, done, reviews, generating):
         "approvals": sum(r["state"] == "APPROVED" for r in latest if r["author"].get("login") != account.login),
         "changesRequested": sum(r["state"] == "CHANGES_REQUESTED" for r in latest),
         "youReviewed": any(r["author"].get("login") == account.login for r in latest),
+        "otherReviewers": other_reviewers(account, view, ()),
         "done": done.get(key) == view["headRefOid"],
         "reviewUrl": local_review_url(repo, pr["number"]),
         "reviewer": entry.get("reviewer"),

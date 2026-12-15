@@ -230,6 +230,7 @@ function row(pr) {
     <div class="actions">
       ${reviewActions(pr)}
       <span class="notes">${notes.join('<span class="sep">·</span>')}</span>
+      ${(pr.otherReviewers || []).length ? `<span class="reviewers"><span class="faces">${pr.otherReviewers.map(person => face(person)).join("")}</span></span>` : ""}
       <button data-done="${esc(pr.key)}">${pr.done ? "Undo" : "Done"}</button>
     </div>
   </div>`;
