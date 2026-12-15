@@ -124,7 +124,7 @@
     <span class="sub" id="status">Loading…</span>
     <a class="btn" href="/settings">Settings</a>
     <button id="refresh">Refresh</button>
-    <a class="bell" id="bell" href="/notifications" title="Replies to your comments" aria-label="Notifications">
+    <a class="bell" id="bell" href="/notifications" title="Replies to your comments and new comments on your PRs" aria-label="Notifications">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
       <span class="bell-count" id="bell-count" hidden></span>
     </a>
@@ -235,15 +235,18 @@ function row(pr) {
   </div>`;
 }
 
+// Replies on PRs I review plus comments on my own PRs: everything the bell counts.
+const notices = () => prs.concat(mine).flatMap(p => p.replies || []);
+
 function repliesBlock() {
-  const all = prs.flatMap(pr => (pr.replies || []).map(reply => ({ ...reply, pr })))
+  const all = prs.concat(mine).flatMap(pr => (pr.replies || []).map(reply => ({ ...reply, pr })))
     .sort((a, b) => new Date(b.at) - new Date(a.at));
   const unread = all.filter(r => !seenReplies.has(r.url));
   const read = all.filter(r => seenReplies.has(r.url));
-  if (!all.length) return '<div class="empty">No one has replied to your review comments.</div>';
+  if (!all.length) return '<div class="empty">No replies to your comments and no new comments on your PRs.</div>';
   const item = (r, isRead) => `<div class="row stacked reply ${isRead ? "muted-row" : ""}">
     <div class="main">
-      <div class="title"><strong>${esc(r.who)}</strong> replied to you · <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.pr.title)}</a></div>
+      <div class="title"><strong>${esc(r.who)}</strong> ${r.started ? "commented on your PR" : "replied to you"} · <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.pr.title)}</a></div>
       <div class="reply-text">${esc(r.text)}</div>
       <div class="meta"><span>${esc(r.pr.repository.name)}#${r.pr.number}</span><span>${age(r.at)} ago</span>${r.path ? `<span>${esc(r.path.split("/").pop())}</span>` : ""}${r.count > 1 ? `<span>${r.count} new comments in this thread</span>` : ""}</div>
     </div>
@@ -254,7 +257,7 @@ function repliesBlock() {
     </div>
   </div>`;
   return `<section id="replies">
-    <div class="replies-head"><h2>Replies to your comments <span class="count">${unread.length}</span></h2>
+    <div class="replies-head"><h2>Replies and comments for you <span class="count">${unread.length}</span></h2>
       ${unread.length ? '<button data-seen-all>Mark all as read</button>' : ""}</div>
     ${unread.length ? unread.map(r => item(r, false)).join("") : '<div class="empty">Nothing new.</div>'}
     ${read.length ? `<details><summary><h2>Read (${read.length})</h2></summary>${read.map(r => item(r, true)).join("")}</details>` : ""}
@@ -299,6 +302,8 @@ function mineRow(pr, acct) {
   if (pr.conflict) facts.push(`<span class="ci-failing">merge conflict</span>`);
   if (pr.threads.bugbot) facts.push(`<span class="ci-running">${pr.threads.bugbot} unresolved BugBot</span>`);
   if (pr.threads.people) facts.push(`<span class="ci-running">${pr.threads.people} unresolved from people</span>`);
+  const unseen = (pr.replies || []).filter(r => !seenReplies.has(r.url)).length;
+  if (unseen) facts.push(`<a class="replied" href="/notifications">${unseen} new for you</a>`);
   if (pr.threads.bots) facts.push(`${pr.threads.bots} unresolved from other bots`);
   if (pr.threads.answered) facts.push(`${pr.threads.answered} you answered, waiting on them`);
   return `<div class="row stacked${approved ? " is-approved" : ""}">
@@ -421,7 +426,7 @@ function accountBlock(account) {
 
 function render() {
   const waiting = prs.filter(p => !p.done && !p.isDraft && (p.reason === "you" || p.reason === "assigned")).length;
-  const unreadReplies = prs.flatMap(p => p.replies || []).filter(r => !seenReplies.has(r.url)).length;
+  const unreadReplies = notices().filter(r => !seenReplies.has(r.url)).length;
   const badge = waiting + unreadReplies;
   document.title = badge ? `(${badge}) Review Inbox` : "Review Inbox";
   const count = document.getElementById("bell-count");
@@ -514,7 +519,7 @@ document.addEventListener("click", async event => {
   const target = event.target.closest("button, code[data-copy]");
   if (!target) return;
   if (target.dataset.seenAll !== undefined) {
-    prs.flatMap(p => p.replies || []).forEach(r => seenReplies.add(r.url));
+    notices().forEach(r => seenReplies.add(r.url));
     try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seenReplies].slice(-500))); } catch (error) { console.error(error); }
     render();
   }

@@ -385,8 +385,9 @@ query($owner:String!, $repo:String!, $n:Int!) {
 REPLY_EXCERPT_CHARS = 220
 
 
-def replies_to_me(account, repo, number):
-    """Unresolved threads I commented in where a person wrote after my last comment, newest first."""
+def replies_to_me(account, repo, number, mine=False):
+    """Unresolved threads where a person wrote after my last comment, newest first. On someone else's PR only
+    threads I commented in count; on my own PR (mine=True) a thread someone else started counts too."""
     owner, name = repo.split("/")
     try:
         data = json.loads(account.run(["gh", "api", "graphql", "-f", f"query={REPLIES_QUERY}", "-F", f"owner={owner}",
@@ -402,9 +403,10 @@ def replies_to_me(account, repo, number):
     for thread in threads:
         comments = thread["comments"]["nodes"]
         logins = [(c["author"] or {}).get("login", "") for c in comments]
-        if thread["isResolved"] or account.login not in logins:
+        started = account.login not in logins
+        if thread["isResolved"] or (started and not mine):
             continue
-        last_mine = max(i for i, login in enumerate(logins) if login == account.login)
+        last_mine = -1 if started else max(i for i, login in enumerate(logins) if login == account.login)
         after = [c for c, login in zip(comments[last_mine + 1:], logins[last_mine + 1:])
                  if not login.endswith("[bot]") and login not in account.bugbot and login not in account.noise]
         if not after:
@@ -413,7 +415,7 @@ def replies_to_me(account, repo, number):
         root = thread["root"]["nodes"]
         box = on_page.get(str(root[0]["databaseId"])) if root and has_page else None
         replies.append({"pageUrl": f"/review/{name}#thread={quote(str(box), safe='')}" if box else None,"who": latest["author"]["login"], "at": latest["createdAt"], "url": latest["url"],
-                        "path": thread["path"], "count": len(after),
+                        "path": thread["path"], "count": len(after), "started": started,
                         "text": " ".join(latest["bodyText"].split())[:REPLY_EXCERPT_CHARS]})
     return sorted(replies, key=lambda r: r["at"], reverse=True)
 
@@ -552,6 +554,7 @@ def my_pr_details(account, pr, people=()):
         "attention": attention,
         "toAsk": [] if pr["isDraft"] else still_to_ask(account, view, people),
         "otherReviewers": other_reviewers(account, view, people),
+        "replies": replies_to_me(account, repo, pr["number"], mine=True),
         "hasExplainer": EXPLAINER_MARKER in (view.get("body") or ""),
         "canExplain": explainer_available(account, repo),
     }
