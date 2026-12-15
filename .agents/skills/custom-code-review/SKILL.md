@@ -444,7 +444,8 @@ it once it exists.
    Define `window.show = i => {…}` for that. The words that explain go in the caption and
    the voice, not in the boxes. No external images or fonts.
 2. **Steps:** write `<reviews_dir>/<repo-name>-<n>.steps.json`: 4 to 8
-   `{"caption": "..."}` objects telling the story in order: the problem today, what
+   `{"caption": "..."}` objects telling the story in order: the bigger picture first (the
+   effort this PR is one step of, from Start here, in one sentence), then the problem today, what
    triggers the flow, what each piece does, what the PR changes, the main risk a finding
    points at, and the verdict. One sentence each, at most 20 words, plain words, no code
    names. **The caption is what the voice says, word for word**: there is no separate
