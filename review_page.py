@@ -289,7 +289,16 @@ TOOLS = r"""
       const minutes = Math.max(0, Math.round((Date.now() - new Date(at)) / 60000));
       return minutes < 60 ? `${minutes}m ago` : minutes < 2880 ? `${Math.round(minutes / 60)}h ago` : `${Math.round(minutes / 1440)}d ago`;
     };
+    // The page's own "Submitted on GitHub from this browser" line repeats what GitHub already says here.
+    const echoes = [...reviewBox.querySelectorAll('[role="status"]')];
+    const hideEcho = () => echoes.forEach(el => {
+      const echo = /from this browser/.test(el.textContent);
+      el.style.display = approved && echo ? "none" : "";
+      el.querySelectorAll("a").forEach(a => { a.style.display = approved && echo ? "none" : ""; });
+    });
+    echoes.forEach(el => new MutationObserver(hideEcho).observe(el, { childList: true, characterData: true, subtree: true }));
     function apply() {
+      hideEcho();
       approve.textContent = approved ? "Approved ✓" : "Approve";
       approve.style.opacity = approved ? ".6" : "";
       note.hidden = !approved;
