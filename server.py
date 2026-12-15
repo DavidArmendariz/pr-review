@@ -12,8 +12,9 @@ PRs with what needs you. Review pages come from reviews/index.json, which the sk
 Generate / Update review start the skill with `claude --bg` under that account's Claude config,
 inside the repo checkout. "Done" marks and running generations live in state/.
 
-With "Generate reviews automatically" on in Settings, AutoGenerate checks GitHub every few minutes
-and starts the default reviewer on PRs that newly ask for your review by name.
+With "Generate reviews automatically" on in Settings, AutoGenerate checks GitHub every few minutes,
+starts the default reviewer on PRs that newly ask for your review by name, and updates a review
+when its PR gets new commits.
 
 Review pages open from here (/review/<repo-name>-<n>), and their buttons are answered here:
 see review_page.py.
@@ -276,10 +277,12 @@ def start_review(key, repo, number, mode, reviewer=None):
 
 
 class AutoGenerate:
-    """Starts the default reviewer on PRs that newly ask for my review by name, without a press.
+    """Starts the default reviewer on PRs that newly ask for my review by name, and updates a review
+    page when its PR gets new commits, without a press.
 
-    Only direct requests on non-draft PRs in a repo with a local checkout, with activity since the
-    switch was turned on, and no review page yet. Each head commit is tried once (state/auto.json),
+    New reviews: direct requests on non-draft PRs in a repo with a local checkout, with activity since
+    the switch was turned on. Updates: those requests and the Following PRs whose page is for an
+    older commit. Each head commit is tried once (state/auto.json),
     so a run that failed isn't started again every check, and at most AUTO_MAX_RUNNING reviews run
     at a time: the rest wait for a later check. Like Generate, it posts nothing to GitHub."""
 
@@ -310,7 +313,8 @@ class AutoGenerate:
         with DONE_LOCK:
             done = read_json(DONE_FILE)
         tried = read_json(AUTO_FILE)
-        requested_keys, complete = set(), True
+        reviews = read_json(REVIEWS_INDEX)
+        seen_keys, complete = set(), True
         for account in accounts():
             try:
                 requested = account.search("user-review-requested:@me", cached=False)
@@ -320,23 +324,31 @@ class AutoGenerate:
                 continue
             for pr in requested:
                 key = f"{pr['repository']['nameWithOwner']}#{pr['number']}"
-                requested_keys.add(key)
-                if self.wanted(account, pr, key, settings.get("auto_since")):
-                    self.consider(account, pr, key, done, tried)
+                seen_keys.add(key)
+                if self.wanted(account, pr, settings.get("auto_since")):
+                    self.consider(account, pr, key, done, tried, reviews)
+            for key in reviews:
+                if key in seen_keys or review_entry(reviews, key).get("account") != account.name:
+                    continue
+                pr = followed_pr(account, key)
+                if pr:
+                    seen_keys.add(key)
+                    if self.wanted(account, pr, settings.get("auto_since")):
+                        self.consider(account, pr, key, done, tried, reviews)
         if complete:
-            tried = {key: sha for key, sha in tried.items() if key in requested_keys}
+            tried = {key: sha for key, sha in tried.items() if key in seen_keys}
         if tried != read_json(AUTO_FILE):
             AUTO_FILE.write_text(json.dumps(tried, indent=1))
 
-    def wanted(self, account, pr, key, since):
+    def wanted(self, account, pr, since):
         repo = pr["repository"]["nameWithOwner"]
         if pr["isDraft"] or pr["author"]["login"] == account.login or repo not in account.repos:
             return False
         if since and datetime.datetime.fromisoformat(pr["updatedAt"]) < datetime.datetime.fromisoformat(since):
             return False
-        return key not in read_json(REVIEWS_INDEX)
+        return True
 
-    def consider(self, account, pr, key, done, tried):
+    def consider(self, account, pr, key, done, tried, reviews):
         repo, number = pr["repository"]["nameWithOwner"], str(pr["number"])
         running = generating_state(read_json(REVIEWS_INDEX))
         if key in running or len(running) >= AUTO_MAX_RUNNING:
@@ -347,12 +359,14 @@ class AutoGenerate:
         except (RuntimeError, subprocess.TimeoutExpired) as error:
             print(f"[pr-review] auto: couldn't read {key}: {error}")
             return
-        if tried.get(key) == head or done.get(key) == head:
+        reviewed = review_entry(reviews, key).get("commit")
+        if head in (tried.get(key), done.get(key), reviewed):
             return
         tried[key] = head
+        mode = "update" if key in reviews else "rebuild"
         try:
-            run_id = start_review(key, repo, number, "rebuild")
-            print(f"[pr-review] auto: started a review of {key} at {head[:8]} ({run_id})")
+            run_id = start_review(key, repo, number, mode)
+            print(f"[pr-review] auto: started {MODES[mode].lower()} of {key} at {head[:8]} ({run_id})")
         except (RuntimeError, subprocess.TimeoutExpired) as error:
             print(f"[pr-review] auto: couldn't start a review of {key}: {error}")
 
