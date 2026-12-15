@@ -104,8 +104,14 @@ class Account:
         self.owners = set(raw.get("owners", []))
         self.bugbot = set(raw.get("bugbot_logins", settings["bugbot_logins"]))
         self.noise = set(raw.get("noise_logins", settings["noise_logins"]))
+        self.noise_text = [re.compile(pattern) for pattern in raw.get("noise_patterns", settings.get("noise_patterns", []))]
         self.claude_config_dir = review_config.expand(raw["claude_config_dir"])
         self.env = review_config.gh_env(raw)
+
+    def is_noise(self, login, text):
+        """Bots, CI and linkback accounts, and comments whose text matches a noise pattern (deploy notices)."""
+        return (not login or login.endswith("[bot]") or login in self.bugbot or login in self.noise
+                or any(pattern.search(text) for pattern in self.noise_text))
 
     def owns(self, repo):
         return repo in self.repos or repo.split("/")[0] in self.owners
@@ -378,6 +384,8 @@ query($owner:String!, $repo:String!, $n:Int!) {
   repository(owner:$owner, name:$repo) {
     pullRequest(number:$n) {
       reviewThreads(first:100) { nodes { isResolved path root: comments(first:1) { nodes { databaseId } } comments(last:30) { nodes { author { login } createdAt url bodyText } } } }
+      comments(last:50) { nodes { author { login } createdAt url bodyText } }
+      reviews(last:50) { nodes { author { login } submittedAt url bodyText } }
     }
   }
 }
@@ -392,7 +400,8 @@ def replies_to_me(account, repo, number, mine=False):
     try:
         data = json.loads(account.run(["gh", "api", "graphql", "-f", f"query={REPLIES_QUERY}", "-F", f"owner={owner}",
                                        "-F", f"repo={name}", "-F", f"n={number}"]))
-        threads = data["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]
+        pull = data["data"]["repository"]["pullRequest"]
+        threads = pull["reviewThreads"]["nodes"]
     except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError, KeyError, TypeError) as error:
         print(f"[pr-review] replies for {repo}#{number}: {error}")
         return []
@@ -408,7 +417,7 @@ def replies_to_me(account, repo, number, mine=False):
             continue
         last_mine = -1 if started else max(i for i, login in enumerate(logins) if login == account.login)
         after = [c for c, login in zip(comments[last_mine + 1:], logins[last_mine + 1:])
-                 if not login.endswith("[bot]") and login not in account.bugbot and login not in account.noise]
+                 if not account.is_noise(login, c["bodyText"])]
         if not after:
             continue
         latest = after[-1]
@@ -417,7 +426,25 @@ def replies_to_me(account, repo, number, mine=False):
         replies.append({"pageUrl": f"/review/{name}#thread={quote(str(box), safe='')}" if box else None,"who": latest["author"]["login"], "at": latest["createdAt"], "url": latest["url"],
                         "path": thread["path"], "count": len(after), "started": started,
                         "text": " ".join(latest["bodyText"].split())[:REPLY_EXCERPT_CHARS]})
+    replies += conversation_notices(account, pull, mine)
     return sorted(replies, key=lambda r: r["at"], reverse=True)
+
+
+def conversation_notices(account, pull, mine):
+    """Top-level PR comments and review summaries a person posted after my last one. On someone else's PR they
+    count only once I've written at that level; on my own PR, always."""
+    entries = [{"login": (c["author"] or {}).get("login", ""), "at": c["createdAt"], "url": c["url"], "text": c["bodyText"]}
+               for c in pull["comments"]["nodes"]]
+    entries += [{"login": (r["author"] or {}).get("login", ""), "at": r["submittedAt"], "url": r["url"], "text": r["bodyText"]}
+                for r in pull["reviews"]["nodes"] if r["submittedAt"] and r["bodyText"].strip()]
+    entries.sort(key=lambda e: e["at"])
+    mine_at = [i for i, e in enumerate(entries) if e["login"] == account.login]
+    if not mine_at and not mine:
+        return []
+    after = entries[mine_at[-1] + 1:] if mine_at else entries
+    return [{"pageUrl": None, "who": e["login"], "at": e["at"], "url": e["url"], "path": None, "count": 1,
+             "started": not mine_at, "conversation": True, "text": " ".join(e["text"].split())[:REPLY_EXCERPT_CHARS]}
+            for e in after if not account.is_noise(e["login"], e["text"])]
 
 
 CHAT = chat.Chat(account_for, lambda account: claude_env(account, account.env))

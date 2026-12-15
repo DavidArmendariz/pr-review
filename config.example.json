@@ -25,6 +25,7 @@
  ],
  "bugbot_logins": ["cursor", "cursor[bot]"],
  "noise_logins": ["github-actions", "codecov", "vercel", "sonarqubecloud", "dependabot[bot]"],
+ "noise_patterns": ["^🚀 Deployment Complete"],
  "ticket": {"system": "none", "pattern": "\\b([A-Z]{2,6}-\\d+)\\b"},
  "verify_hint": "",
  "demo_hint": ""
