@@ -16,7 +16,18 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-  main { max-width: 720px; margin: 0 auto; padding: 24px 16px 64px; }
+  main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; }
+  .layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 32px; align-items: start; }
+  .sidebar { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 2px; }
+  .sidebar .group { margin: 14px 10px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .sidebar .group:first-child { margin-top: 0; }
+  .sidebar a { position: relative; padding: 6px 10px; border-radius: 6px; color: var(--text); text-decoration: none; }
+  .sidebar a:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+  .sidebar a.active { background: color-mix(in srgb, var(--text) 10%, transparent); font-weight: 600; }
+  .sidebar a.active::before { content: ""; position: absolute; left: -8px; top: 6px; bottom: 6px; width: 4px; border-radius: 2px; background: #4493f8; }
+  .content > .section { display: none; }
+  .content > .section.active { display: block; }
+  @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } .sidebar { position: static; } }
   header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 24px; }
   h1 { font-size: 20px; margin: 0; flex: 1; }
   a { color: var(--accent); }
@@ -63,6 +74,11 @@
   .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .btn:disabled { opacity: .5; cursor: default; }
   .hint-inline { font-size: 12.5px; color: var(--muted); }
+  .explainer-block { display: block; }
+  .explainer-row { display: flex; align-items: center; gap: 12px; }
+  .explainer-now { margin: 8px 0 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--muted, #8b949e); }
+  .explainer-now > span { display: block; margin-bottom: 2px; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
+  .explainer-now code { font-size: 12px; }
   .explainer-row .name { flex: 0 0 auto; display: flex; flex-direction: column; line-height: 1.3; white-space: nowrap; }
   .explainer-row .name .id { margin-left: 0; }
   .explainer-row input { flex: 1; }
@@ -83,13 +99,26 @@
 <main>
   <header><h1>Settings</h1><span id="status"></span><a href="/">Back to the inbox</a></header>
 
-  <div class="section">
+  <div class="layout">
+  <nav class="sidebar" aria-label="Settings sections">
+    <p class="group">Reviews</p>
+    <a href="#reviewer">Default reviewer</a>
+    <a href="#auto-reviews">Automatic reviews</a>
+    <a href="#models">Reviewers in the dropdowns</a>
+    <a href="#style-section">Review style</a>
+    <a href="#skill-section">Review skill</a>
+    <p class="group">Your PRs</p>
+    <a href="#people">People who review your PRs</a>
+    <a href="#explainer">PR explainer skill</a>
+  </nav>
+  <div class="content">
+  <div class="section" id="reviewer">
     <h2>Default reviewer</h2>
     <p class="hint">Runs a review when you don't pick someone else in the inbox.</p>
     <select id="default"></select>
   </div>
 
-  <div class="section">
+  <div class="section" id="auto-reviews">
     <h2>Generate reviews automatically</h2>
     <p class="hint">When a PR asks for your review by name, the default reviewer starts on it without a press, so
       the page is ready when you open the inbox. Skips drafts, team requests, and requests that were already
@@ -115,14 +144,14 @@
 
   <div class="section" id="explainer">
     <h2>PR explainer skill</h2>
-    <p class="hint">Optional. Leave it blank and <strong>Add explainer</strong> uses the copy of the skill each repo
-      already has at <code>.claude/skills/pr-explainer</code> (repos without it get no button). Fill it in only to use
-      one copy for all of an account's repos: the full path to the folder that holds its <code>SKILL.md</code>, for
-      example <code>~/.claude/skills/pr-explainer</code>.</p>
+    <p class="hint">Which copy of the pr-explainer skill the <strong>Add explainer</strong> button runs. By default
+      it's the copy inside each repo's checkout, shown under each account. To run another copy instead (your own
+      edited one, or one for repos that don't have it), paste the full path of the folder that holds its
+      <code>SKILL.md</code> and save. Clear the box and save to go back to the default.</p>
     <div class="list" id="explainer-list"></div>
   </div>
 
-  <div class="section">
+  <div class="section" id="models">
     <h2>Reviewers in the dropdowns</h2>
     <p class="hint">The models the inbox and review pages offer.</p>
     <div class="list" id="enabled"></div>
@@ -136,7 +165,7 @@
     </details>
   </div>
 
-  <div class="section">
+  <div class="section" id="style-section">
     <h2>Your review style</h2>
     <p class="hint">What you care about, how strict to be and how your GitHub comments should sound. Every review,
       update, second opinion and chat answer follows it. It can't change the page layout or the buttons.
@@ -149,14 +178,25 @@
     </div>
   </div>
 
-  <div class="section">
-    <details class="skill">
-      <summary>Review skill (custom-code-review/SKILL.md)</summary>
-      <div id="skill">Loading…</div>
-    </details>
+  <div class="section" id="skill-section">
+    <h2>Review skill</h2>
+    <p class="hint">The instructions every review follows, from <code>custom-code-review/SKILL.md</code>. Read only.</p>
+    <div id="skill">Loading…</div>
+  </div>
+  </div>
   </div>
 </main>
 <script>
+// One section at a time, picked by the URL hash, like GitHub's settings.
+function showSection() {
+  const sections = [...document.querySelectorAll(".content > .section")];
+  const wanted = sections.find(el => "#" + el.id === location.hash) || sections[0];
+  sections.forEach(el => el.classList.toggle("active", el === wanted));
+  document.querySelectorAll(".sidebar a").forEach(a => a.classList.toggle("active", a.getAttribute("href") === "#" + wanted.id));
+  window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", showSection);
+showSection();
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const MAX_RESULTS = 40;
 let catalog = [];
@@ -284,13 +324,28 @@ async function loadDirectory() {
 let accountsList = [];
 let explainerSkills = {};
 
+// One line per repo: the folder Add explainer runs there right now, or why there is no button.
+function explainerNow(a) {
+  const custom = explainerSkills[a.name];
+  return (a.explainers || []).map(e => {
+    const repo = esc(e.repo.split("/").pop());
+    if (e.folder) return `<li>${repo}: <code>${esc(e.folder)}</code>${custom ? "" : " (the repo's own copy)"}</li>`;
+    if (custom) return `<li>${repo}: no button, <code>${esc(custom)}</code> has no SKILL.md</li>`;
+    return `<li>${repo}: no button, the repo has no <code>.claude/skills/pr-explainer</code></li>`;
+  }).join("");
+}
+
 function renderExplainer() {
-  document.getElementById("explainer-list").innerHTML = accountsList.map(a => `<div class="item explainer-row">
-      <span class="name">${esc(a.name)}<span class="id">${esc(a.login)}</span></span>
-      <input type="search" data-explainer-folder="${esc(a.name)}" value="${esc(explainerSkills[a.name] || "")}"
-        placeholder="Blank: use the repo's own copy" autocomplete="off" spellcheck="false" aria-label="Skill folder for ${esc(a.name)}">
-      <button class="add-link" data-explainer-save="${esc(a.name)}">Save</button>
-      <span class="hint-inline" data-explainer-status="${esc(a.name)}"></span>
+  document.getElementById("explainer-list").innerHTML = accountsList.map(a => `<div class="item explainer-block">
+      <div class="explainer-row">
+        <span class="name">${esc(a.name)}<span class="id">${esc(a.login)}</span></span>
+        <input type="search" data-explainer-folder="${esc(a.name)}" value="${esc(explainerSkills[a.name] || "")}"
+          placeholder="Default: the repo's own copy (below). Or paste a folder path"
+          autocomplete="off" spellcheck="false" aria-label="Skill folder for ${esc(a.name)}">
+        <button class="add-link" data-explainer-save="${esc(a.name)}">Save</button>
+        <span class="hint-inline" data-explainer-status="${esc(a.name)}"></span>
+      </div>
+      <ul class="explainer-now"><span>Runs now</span>${explainerNow(a) || "<li>no repos set up for this account</li>"}</ul>
     </div>`).join("");
 }
 
@@ -303,8 +358,11 @@ async function saveExplainer(account) {
     const body = await res.json();
     if (!res.ok) throw new Error(body.error);
     explainerSkills = body.settings.explainer_skills || {};
-    note.textContent = "Saved";
-    note.className = "hint-inline ok";
+    accountsList = (await (await fetch("/api/settings")).json()).accounts;
+    renderExplainer();
+    const saved = document.querySelector(`[data-explainer-status="${CSS.escape(account)}"]`);
+    saved.textContent = "Saved";
+    saved.className = "hint-inline ok";
   } catch (error) {
     console.error(error);
     note.textContent = error.message;

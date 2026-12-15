@@ -567,6 +567,16 @@ def explainer_skill(account, repo):
     return (own.parent, False) if own.is_file() else (None, False)
 
 
+def account_summary(account):
+    """An account for the settings page, with the skill folder Add explainer uses in each of its repos."""
+    home = str(Path.home())
+    explainers = []
+    for repo in account.repos:
+        folder = explainer_skill(account, repo)[0]
+        explainers.append({"repo": repo, "folder": str(folder).replace(home, "~", 1) if folder else None})
+    return {"name": account.name, "login": account.login, "explainers": explainers}
+
+
 def explainer_available(account, repo):
     return explainer_skill(account, repo)[0] is not None
 
@@ -626,7 +636,7 @@ def list_mine(account):
         for pr in prs:
             pr["explaining"] = running.get(pr["key"])
     prs.sort(key=lambda p: p["updatedAt"], reverse=True)
-    prs.sort(key=lambda p: (not p["attention"], p["isDraft"]))
+    prs.sort(key=lambda p: (not p["approvedBy"], not p["attention"], p["isDraft"]))
     return prs
 
 
@@ -774,7 +784,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, (HERE / "settings.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/api/settings":
             return self.send(200, {"catalog": reviewers.catalog(), "settings": reviewers.load_settings(),
-                                   "accounts": [{"name": a.name, "login": a.login} for a in accounts()],
+                                   "accounts": [account_summary(a) for a in accounts()],
                                    "auto_intervals": reviewers.AUTO_INTERVALS})
         if path == "/api/people-directory":
             return self.send(200, {"people": people_directory(fresh=parse_qs(url.query).get("fresh") == ["1"])})
