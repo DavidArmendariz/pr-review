@@ -63,6 +63,9 @@
   .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .btn:disabled { opacity: .5; cursor: default; }
   .hint-inline { font-size: 12.5px; color: var(--muted); }
+  .explainer-row .name { flex: 0 0 9em; }
+  .explainer-row input { flex: 1; }
+  .explainer-row .hint-inline { flex: 0 1 auto; }
   .hint-inline.ok { color: var(--good); } .hint-inline.err { color: var(--bad); }
   .hint code { font-size: 12px; background: var(--chip); border-radius: 4px; padding: 0 4px; }
   #status { font-size: 12.5px; color: var(--muted); }
@@ -107,6 +110,14 @@
       <div class="list results" id="person-results" hidden></div>
     </div>
     <span id="people-status" class="hint-inline"></span>
+  </div>
+
+  <div class="section" id="explainer">
+    <h2>PR explainer skill</h2>
+    <p class="hint">The <code>pr-explainer</code> skill folder (the one holding <code>SKILL.md</code>) that
+      <strong>Add explainer</strong> runs for each account's PRs. Leave it blank to use each repo's own copy at
+      <code>.claude/skills/pr-explainer</code>; a PR in a repo without one gets no button.</p>
+    <div class="list" id="explainer-list"></div>
   </div>
 
   <div class="section">
@@ -268,7 +279,39 @@ async function loadDirectory() {
   }
 }
 
+let accountsList = [];
+let explainerSkills = {};
+
+function renderExplainer() {
+  document.getElementById("explainer-list").innerHTML = accountsList.map(a => `<div class="item explainer-row">
+      <span class="name">${esc(a.name)}<span class="id">${esc(a.login)}</span></span>
+      <input type="search" data-explainer-folder="${esc(a.name)}" value="${esc(explainerSkills[a.name] || "")}"
+        placeholder="Each repo's own copy" autocomplete="off" spellcheck="false" aria-label="Skill folder for ${esc(a.name)}">
+      <button class="add-link" data-explainer-save="${esc(a.name)}">Save</button>
+      <span class="hint-inline" data-explainer-status="${esc(a.name)}"></span>
+    </div>`).join("");
+}
+
+async function saveExplainer(account) {
+  const input = document.querySelector(`[data-explainer-folder="${CSS.escape(account)}"]`);
+  const note = document.querySelector(`[data-explainer-status="${CSS.escape(account)}"]`);
+  try {
+    const res = await fetch("/api/explainer-skill", { method: "POST", headers: { "Content-Type": "application/json", "X-PR-Review": "1" },
+      body: JSON.stringify({ account, folder: input.value }) });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error);
+    explainerSkills = body.settings.explainer_skills || {};
+    note.textContent = "Saved";
+    note.className = "hint-inline ok";
+  } catch (error) {
+    console.error(error);
+    note.textContent = error.message;
+    note.className = "hint-inline err";
+  }
+}
+
 function applySettings(settings) {
+  explainerSkills = settings.explainer_skills || {};
   peopleByAccount = settings.people || {};
   showAccount(peopleAccount);
   enabled = settings.enabled;
@@ -357,6 +400,8 @@ document.getElementById("find").addEventListener("keydown", event => {
   }
 });
 document.addEventListener("click", event => {
+  const explainerSave = event.target.closest("[data-explainer-save]");
+  if (explainerSave) return saveExplainer(explainerSave.dataset.explainerSave);
   const row = event.target.closest("[data-add]");
   if (row) return add(row.dataset.add);
   const addId = event.target.dataset?.addId;
@@ -379,7 +424,9 @@ async function loadSettings() {
     picker.innerHTML = body.accounts.map(a => `<option value="${esc(a.name)}">${esc(a.name)} · ${esc(a.login)}</option>`).join("");
     picker.hidden = body.accounts.length < 2;
     peopleAccount = peopleAccount || (body.accounts[0] || {}).name || "";
+    accountsList = body.accounts;
     applySettings(body.settings);
+    renderExplainer();
     render();
   } catch (error) {
     console.error(error);

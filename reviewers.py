@@ -47,6 +47,7 @@ DEFAULT_SETTINGS = {
     "auto_interval_minutes": 5,
     "auto_since": None,
     "people": {},
+    "explainer_skills": {},
 }
 PERSON_RE = re.compile(r"^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?|[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100})$")
 MAX_PEOPLE = 30
@@ -135,6 +136,8 @@ def load_settings():
     settings = {**DEFAULT_SETTINGS, **saved}
     if not isinstance(settings["people"], dict):
         settings["people"] = {}
+    if not isinstance(settings["explainer_skills"], dict):
+        settings["explainer_skills"] = {}
     if settings["default"] not in settings["enabled"]:
         settings["enabled"] = [settings["default"], *settings["enabled"]]
     return settings
@@ -177,6 +180,20 @@ def save_people(account, people):
     with LOCK:
         settings = load_settings()
         settings["people"] = {**settings["people"], account: cleaned}
+        STATE_DIR.mkdir(exist_ok=True)
+        SETTINGS_FILE.write_text(json.dumps(settings, indent=1))
+    return load_settings()
+
+
+def save_explainer_skill(account, folder):
+    """Saves the pr-explainer skill folder for one account's repos; blank means each repo's own copy."""
+    folder = str(folder).strip()
+    if folder and not (Path(folder).expanduser() / "SKILL.md").is_file():
+        raise ReviewerError(f"no SKILL.md in {folder}")
+    with LOCK:
+        settings = load_settings()
+        skills = {**settings["explainer_skills"], account: folder}
+        settings["explainer_skills"] = {name: path for name, path in skills.items() if path}
         STATE_DIR.mkdir(exist_ok=True)
         SETTINGS_FILE.write_text(json.dumps(settings, indent=1))
     return load_settings()

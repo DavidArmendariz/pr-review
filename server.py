@@ -47,6 +47,7 @@ STATE_DIR.mkdir(exist_ok=True)
 DONE_FILE = STATE_DIR / "done.json"
 GEN_FILE = STATE_DIR / "generating.json"
 AUTO_FILE = STATE_DIR / "auto.json"
+EXPLAIN_FILE = STATE_DIR / "explaining.json"
 DIRECTORY_FILE = STATE_DIR / "people-directory.json"
 DIRECTORY_SECONDS = 24 * 3600
 DIRECTORY_QUERY = """
@@ -60,6 +61,9 @@ REVIEWS_INDEX = review_config.REVIEWS_DIR / "index.json"
 DONE_LOCK = threading.Lock()
 GEN_LOCK = threading.Lock()
 GEN_STALE_AFTER = datetime.timedelta(hours=2)
+EXPLAINER_MARKER = "<!-- pr-explainer:start -->"
+EXPLAINER_SKILL = Path(".claude/skills/pr-explainer/SKILL.md")
+EXPLAIN_LOCK = threading.Lock()
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 MODES = {"update": "Update review", "rebuild": "Review", "requests": "Go deeper", "opinion": "Second opinion",
@@ -511,7 +515,7 @@ def unresolved_threads(account, repo, number):
 def my_pr_details(account, pr, people=()):
     repo = pr["repository"]["nameWithOwner"]
     view = account.gh_json(["pr", "view", str(pr["number"]), "-R", repo, "--json",
-                            "headRefOid,reviewDecision,statusCheckRollup,latestReviews,mergeable,additions,deletions,changedFiles,reviewRequests"])
+                            "headRefOid,reviewDecision,statusCheckRollup,latestReviews,mergeable,additions,deletions,changedFiles,reviewRequests,body"])
     reviews = [r for r in view["latestReviews"] if (r["author"] or {}).get("login") not in (account.login, None)
                and not r["author"]["login"].endswith("[bot]")]
     threads = unresolved_threads(account, repo, pr["number"])
@@ -543,13 +547,83 @@ def my_pr_details(account, pr, people=()):
         "threads": threads,
         "attention": attention,
         "toAsk": [] if pr["isDraft"] else still_to_ask(account, view, people),
+        "hasExplainer": EXPLAINER_MARKER in (view.get("body") or ""),
+        "canExplain": explainer_available(account, repo),
     }
+
+
+def explainer_skill(account, repo):
+    """The skill folder an explainer for this repo uses: the account's setting, else the repo's own copy.
+    Returns (folder, from_settings), or (None, False) when there is none or no local checkout."""
+    path = account.repos.get(repo)
+    if not path or not Path(path).is_dir():
+        return None, False
+    configured = reviewers.load_settings()["explainer_skills"].get(account.name)
+    if configured:
+        folder = Path(configured).expanduser()
+        return (folder, True) if (folder / "SKILL.md").is_file() else (None, False)
+    own = Path(path) / EXPLAINER_SKILL
+    return (own.parent, False) if own.is_file() else (None, False)
+
+
+def explainer_available(account, repo):
+    return explainer_skill(account, repo)[0] is not None
+
+
+def explainer_command(folder, from_settings, number):
+    if not from_settings:
+        return ["claude", "--bg", "-n", f"Explainer #{number}", f"/pr-explainer {number}"]
+    prompt = (f"Run the pr-explainer skill for PR {number}. First read {folder}/SKILL.md in full, then follow it "
+              f"exactly. Its scripts are in {folder}/scripts: use that folder wherever the skill builds the path "
+              f"to its scripts or assets from the repo root.")
+    return ["claude", "--bg", "-n", f"Explainer #{number}", "--add-dir", str(folder), prompt]
+
+
+def explaining_state(prs):
+    """Explainer runs still going: done once the PR body carries the explainer section, else time out."""
+    with_section = {pr["key"] for pr in prs if pr["hasExplainer"]}
+    with EXPLAIN_LOCK:
+        current = read_json(EXPLAIN_FILE)
+        live = {key: entry for key, entry in current.items() if key not in with_section
+                and now_utc() - datetime.datetime.fromisoformat(entry["started"]) <= GEN_STALE_AFTER}
+        if live != current:
+            EXPLAIN_FILE.write_text(json.dumps(live, indent=1))
+        return live
+
+
+def start_explainer(key, repo, number):
+    account = account_for(repo)
+    folder, from_settings = explainer_skill(account, repo) if account else (None, False)
+    if folder is None:
+        raise RuntimeError(f"no pr-explainer skill for {repo}: set one for the account in Settings")
+    result = subprocess.run(explainer_command(folder, from_settings, number),
+                            capture_output=True, text=True, timeout=60, cwd=account.repos[repo],
+                            env=claude_env(account, os.environ))
+    match = reviewers.BG_ID_RE.search(result.stdout)
+    if not match:
+        raise RuntimeError(f"claude did not start: {(result.stdout + result.stderr).strip()[:300]}")
+    with EXPLAIN_LOCK:
+        state = read_json(EXPLAIN_FILE)
+        state[key] = {"id": match.group(1), "started": now_utc().isoformat(timespec="seconds")}
+        EXPLAIN_FILE.write_text(json.dumps(state, indent=1))
+    return match.group(1)
 
 
 def list_mine(account):
     with ThreadPoolExecutor(max_workers=8) as pool:
         people = reviewers.load_settings()["people"].get(account.name, [])
         prs = list(pool.map(lambda pr: my_pr_details(account, pr, people), account.search("author:@me")))
+    running = explaining_state(prs)
+    for pr in prs:
+        pr["explaining"] = running.get(pr["key"])
+        if pr["explaining"]:
+            body = account.run(["gh", "pr", "view", str(pr["number"]), "-R", pr["repo"], "--json", "body", "--jq", ".body"],
+                               cached=False)
+            pr["hasExplainer"] = EXPLAINER_MARKER in body
+    if any(pr["explaining"] and pr["hasExplainer"] for pr in prs):
+        running = explaining_state(prs)
+        for pr in prs:
+            pr["explaining"] = running.get(pr["key"])
     prs.sort(key=lambda p: p["updatedAt"], reverse=True)
     prs.sort(key=lambda p: (not p["attention"], p["isDraft"]))
     return prs
@@ -808,6 +882,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, {"error": str(error)})
         return self.send(200, {"settings": settings})
 
+    def save_explainer_skill(self, body):
+        folder, account = body.get("folder"), body.get("account")
+        if not isinstance(folder, str) or account not in {a.name for a in accounts()}:
+            return self.send(400, {"error": "bad folder or account"})
+        try:
+            settings = reviewers.save_explainer_skill(account, folder)
+        except reviewers.ReviewerError as error:
+            return self.send(400, {"error": str(error)})
+        forget_gh_answers()
+        return self.send(200, {"settings": settings})
+
     def ask_people(self, body):
         repo, _, number = str(body.get("key", "")).partition("#")
         if not REPO_RE.match(repo) or not number.isdigit():
@@ -877,7 +962,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlparse(self.path).path
         page_api = PAGE_API_RE.match(path)
-        allowed = path in ("/api/done", "/api/generate", "/api/settings", "/api/style", "/api/people", "/api/ask-people") or (page_api and page_api.group(2) != "db")
+        allowed = path in ("/api/done", "/api/generate", "/api/explainer", "/api/settings", "/api/style", "/api/people", "/api/explainer-skill", "/api/ask-people") or (page_api and page_api.group(2) != "db")
         # Custom header forces a CORS preflight, so other sites can't write here, post to GitHub or start sessions.
         if not allowed or not self.local_host() or self.headers.get("X-PR-Review") != "1":
             return self.send(404, {"error": "not found"})
@@ -898,6 +983,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.save_people(body)
         if path == "/api/ask-people":
             return self.ask_people(body)
+        if path == "/api/explainer-skill":
+            return self.save_explainer_skill(body)
+        if path == "/api/explainer":
+            return self.explainer(body.get("key", ""), repo, number)
         if path == "/api/generate":
             return self.generate(body.get("key", ""), repo, number, body.get("mode"), body.get("reviewer"))
         sha = body.get("sha")
@@ -911,6 +1000,19 @@ class Handler(BaseHTTPRequestHandler):
                 done.pop(body["key"], None)
             DONE_FILE.write_text(json.dumps(done, indent=1))
         self.send(200, {"ok": True})
+
+    def explainer(self, key, repo, number):
+        if not REPO_RE.match(repo) or not number.isdigit():
+            return self.send(400, {"error": "bad key"})
+        with EXPLAIN_LOCK:
+            if key in read_json(EXPLAIN_FILE):
+                return self.send(409, {"error": "an explainer is already being built for this PR"})
+        try:
+            session = start_explainer(key, repo, number)
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            return self.send(502, {"error": str(error)})
+        forget_gh_answers()
+        self.send(200, {"session": session})
 
     def generate(self, key, repo, number, mode, reviewer):
         if not REPO_RE.match(repo) or not number.isdigit() or mode not in MODES:

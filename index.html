@@ -252,6 +252,32 @@ function repliesBlock() {
   </section>`;
 }
 
+function explainerAction(pr) {
+  if (pr.explaining) {
+    const mins = Math.max(0, Math.round((Date.now() - new Date(pr.explaining.started)) / 60000));
+    return `<span class="gen">Building explainer… ${mins}m · <code data-copy="claude attach ${esc(pr.explaining.id)}" title="Click to copy. Attach to answer its questions, like sharing the page with the org">claude attach ${esc(pr.explaining.id)}</code></span>`;
+  }
+  const note = flashes[pr.key] ? `<span class="flash">${esc(flashes[pr.key])}</span>` : "";
+  if (pr.hasExplainer || !pr.canExplain) return note;
+  return `<button data-explainer="${esc(pr.key)}" title="Runs /pr-explainer in the background and links the page from the PR">Add explainer</button>${note}`;
+}
+
+async function addExplainer(pr, button) {
+  button.disabled = true;
+  button.textContent = "Starting…";
+  delete flashes[pr.key];
+  try {
+    const res = await fetch("/api/explainer", { method: "POST", headers: { "Content-Type": "application/json", "X-PR-Review": "1" },
+      body: JSON.stringify({ key: pr.key }) });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error);
+  } catch (error) {
+    console.error(error);
+    flashes[pr.key] = error.message;
+  }
+  load();
+}
+
 function mineRow(pr, acct) {
   const facts = [];
   if (pr.ci !== "none") facts.push(`<span class="ci-${pr.ci}">CI ${pr.ci}</span>`);
@@ -277,6 +303,7 @@ function mineRow(pr, acct) {
     </div>
     <div class="actions">
       <a class="btn" href="${esc(pr.url)}" target="_blank" rel="noopener">Open on GitHub</a>
+      ${explainerAction(pr)}
       ${reviewersOn(pr, acct)}
       ${pr.attention.length ? `<span class="needs push-right">needs you</span>` : `<span class="calm push-right">all clear</span>`}
     </div>
@@ -463,6 +490,7 @@ document.addEventListener("click", async event => {
     try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seenReplies].slice(-500))); } catch (error) { console.error(error); }
     render();
   }
+  if (target.dataset.explainer) addExplainer(mine.find(p => p.key === target.dataset.explainer), target);
   if (target.dataset.askPeople) askPeople(mine.find(p => p.key === target.dataset.askPeople), target);
   if (target.dataset.done) toggleDone(prs.find(p => p.key === target.dataset.done));
   if (target.dataset.generate) generate(prs.find(p => p.key === target.dataset.generate), target);
@@ -481,7 +509,7 @@ document.addEventListener("change", event => {
   const select = event.target;
   if (select.dataset.reviewer) picked[select.dataset.reviewer] = select.value;
 });
-setInterval(() => { if (prs.some(p => p.generating)) load(); }, GEN_POLL_MS);
+setInterval(() => { if (prs.some(p => p.generating) || mine.some(p => p.explaining)) load(); }, GEN_POLL_MS);
 document.addEventListener("toggle", event => {
   const id = event.target.dataset?.section;
   if (id) toggled.set(id, event.target.open);
