@@ -63,7 +63,8 @@
   .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .btn:disabled { opacity: .5; cursor: default; }
   .hint-inline { font-size: 12.5px; color: var(--muted); }
-  .explainer-row .name { flex: 0 0 9em; }
+  .explainer-row .name { flex: 0 0 auto; display: flex; flex-direction: column; line-height: 1.3; white-space: nowrap; }
+  .explainer-row .name .id { margin-left: 0; }
   .explainer-row input { flex: 1; }
   .explainer-row .hint-inline { flex: 0 1 auto; }
   .hint-inline.ok { color: var(--good); } .hint-inline.err { color: var(--bad); }
@@ -114,9 +115,10 @@
 
   <div class="section" id="explainer">
     <h2>PR explainer skill</h2>
-    <p class="hint">The <code>pr-explainer</code> skill folder (the one holding <code>SKILL.md</code>) that
-      <strong>Add explainer</strong> runs for each account's PRs. Leave it blank to use each repo's own copy at
-      <code>.claude/skills/pr-explainer</code>; a PR in a repo without one gets no button.</p>
+    <p class="hint">Optional. Leave it blank and <strong>Add explainer</strong> uses the copy of the skill each repo
+      already has at <code>.claude/skills/pr-explainer</code> (repos without it get no button). Fill it in only to use
+      one copy for all of an account's repos: the full path to the folder that holds its <code>SKILL.md</code>, for
+      example <code>~/.claude/skills/pr-explainer</code>.</p>
     <div class="list" id="explainer-list"></div>
   </div>
 
@@ -286,7 +288,7 @@ function renderExplainer() {
   document.getElementById("explainer-list").innerHTML = accountsList.map(a => `<div class="item explainer-row">
       <span class="name">${esc(a.name)}<span class="id">${esc(a.login)}</span></span>
       <input type="search" data-explainer-folder="${esc(a.name)}" value="${esc(explainerSkills[a.name] || "")}"
-        placeholder="Each repo's own copy" autocomplete="off" spellcheck="false" aria-label="Skill folder for ${esc(a.name)}">
+        placeholder="Blank: use the repo's own copy" autocomplete="off" spellcheck="false" aria-label="Skill folder for ${esc(a.name)}">
       <button class="add-link" data-explainer-save="${esc(a.name)}">Save</button>
       <span class="hint-inline" data-explainer-status="${esc(a.name)}"></span>
     </div>`).join("");
