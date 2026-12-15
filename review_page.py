@@ -868,7 +868,10 @@ THREAD_REPLY = r"""
   function attach(container) {
     const thread = idOf(container);
     const existing = container.nextElementSibling && container.nextElementSibling.classList.contains("thread-reply") ? container.nextElementSibling : null;
-    if (!thread || container.hidden) { if (existing) existing.hidden = true; return; }
+    // The review's drafted reply for this thread moves into the thread's own box, so there's one box to edit and send.
+    const draftBox = container.closest("article")?.querySelector('.post[data-reply-to="' + (thread || "").slice(1) + '"]');
+    if (!thread || container.hidden) { if (existing) existing.hidden = true; if (draftBox) draftBox.hidden = false; return; }
+    if (draftBox) draftBox.hidden = true;
     if (existing) { existing.hidden = false; existing.dataset.thread = thread; return; }
     const form = document.createElement("div");
     form.className = "thread-reply";
@@ -876,6 +879,8 @@ THREAD_REPLY = r"""
     form.innerHTML = '<textarea maxlength="6000" placeholder="Reply in this thread…" aria-label="Reply in this GitHub thread"></textarea>'
       + '<div class="bar"><button type="button" data-send>Reply</button><button type="button" class="quiet" data-check title="The AI reads this thread and the code, says who is right, and drafts your reply here">Check with AI</button><span class="note" role="status">Posts on GitHub as you. ⌘↵ to send.</span></div>';
     const area = form.querySelector("textarea");
+    const replied = [...container.querySelectorAll(".gh-meta b")].some(b => b.textContent === "you");
+    if (draftBox && !replied) area.value = draftBox.querySelector("textarea")?.value || "";
     const button = form.querySelector("[data-send]");
     const check = form.querySelector("[data-check]");
     check.addEventListener("click", async () => {
