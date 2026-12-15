@@ -10,6 +10,7 @@ as requests/<id>; its outcome goes back as acks/<id>, which the page is watching
   Go deeper                          a background Claude session in the skill's requests mode
 """
 
+import datetime
 import json
 import re
 import subprocess
@@ -392,6 +393,7 @@ CHAT_WIDGET = r"""
   if (!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
   const NAME = __NAME__;
   const KEY = __KEY__;
+  const PAGE_BUILT = __PAGE_BUILT__;
   const root = document.getElementById("pr-chat");
   const log = root.querySelector(".log");
   const input = root.querySelector("textarea");
@@ -481,6 +483,8 @@ CHAT_WIDGET = r"""
 
   // An answer that changes the picture also rewrites the review comment under the verdict, with an undo.
   const DRAFT_KEY = "review-draft:" + NAME + ":" + (typeof REVIEW !== "undefined" ? REVIEW.commit : "");
+  // A rebuilt page already has the newest comment: a chat suggestion from before the rebuild is stale.
+  const afterBuild = at => !PAGE_BUILT || (at && Date.parse(at) > Date.parse(PAGE_BUILT));
   function reviewNote(html) {
     const box = document.querySelector(".review-box");
     if (!box) return null;
@@ -516,10 +520,11 @@ CHAT_WIDGET = r"""
     let stored = null;
     try { stored = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); } catch (error) { console.error(error); }
     const answered = messages.filter(m => m.role !== "user" && m.state !== "pending" && m.state !== "failed");
-    const latest = answered.reverse().find(m => blockAfter(m.text, "Updated review comment"));
+    const latest = answered.reverse().find(m => afterBuild(m.at) && blockAfter(m.text, "Updated review comment"));
+    if (stored && !afterBuild(stored.at)) stored = null;
     if (latest && (!stored || stored.id !== latest.id)) {
       const first = !loadedOnce;
-      stored = { id: latest.id, text: blockAfter(latest.text, "Updated review comment"), previous: area.value };
+      stored = { id: latest.id, at: latest.at, text: blockAfter(latest.text, "Updated review comment"), previous: area.value };
       try { localStorage.setItem(DRAFT_KEY, JSON.stringify(stored)); } catch (error) { console.error(error); }
       applyReviewDraft(stored, !first);
     } else if (stored && !stored.undone && !loadedOnce && (area.value === stored.previous || area.value === stored.text)) {
@@ -973,9 +978,17 @@ THEME = r"""
     --ok: #6fc285; }
   /* A fixed card's tag already names the commit; older pages also put it before the title. */
   article.finding.waiting[data-status="fixed"] header h3::before { content: none; }
+  article.finding.waiting header .pill, article.finding.folded header .pill { display: inline; margin-right: 8px; }
+  article.finding.waiting header .tag.status-fixed, article.finding.folded header .tag.status-fixed { display: inline-flex; margin-right: 8px; }
   .tag { white-space: nowrap; }
 </style>
 """
+
+
+def page_built(name):
+    """When the page file was last written, as an ISO time."""
+    stamp = source(name).stat().st_mtime
+    return datetime.datetime.fromtimestamp(stamp, datetime.timezone.utc).isoformat(timespec="seconds")
 
 
 def demo_info(name):
@@ -1015,7 +1028,7 @@ def render(name):
         key = json.dumps(f"{page[0]}#{page[1]}").replace("<", "\\u003c")
         if "<title" not in html.lower():
             html = html.replace("</style>", f"</style><title>PR {page[1]} review</title>", 1)
-        tools = THEME + LEAN + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key) + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name))
+        tools = THEME + LEAN + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key) + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name)).replace("__PAGE_BUILT__", json.dumps(page_built(name)))
         end = html.lower().rfind("</body>")
         html = html[:end] + tools + html[end:] if end >= 0 else html + tools
     if html.lstrip()[:9].lower() == "<!doctype":

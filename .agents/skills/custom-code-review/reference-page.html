@@ -143,6 +143,8 @@
   article.finding.waiting header h3::before { content: attr(data-wait-label) " · "; color: var(--muted); font-weight: 500; }
   /* The "fixed in <sha>" tag already says it. */
   article.finding.waiting[data-status="fixed"] header h3::before { content: none; }
+  article.finding.waiting header .pill { display: inline; margin-right: 8px; }
+  article.finding.waiting header .tag.status-fixed { display: inline-flex; margin-right: 8px; }
   .tag { white-space: nowrap; }
   article.finding.waiting header h3 { flex: 1 1 auto; font-size: 14px; }
   article.finding.waiting header .ask { flex: 0 0 auto; margin-top: 0; }
