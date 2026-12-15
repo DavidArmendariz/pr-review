@@ -6,7 +6,9 @@ shows it through the same long poll as everything else. Each message is a doc ke
 Answers run one at a time per page, in a thread of the inbox, with the repo checkout as working dir.
 """
 
+import html
 import json
+import re
 import threading
 import time
 
@@ -20,6 +22,9 @@ MAX_QUESTION = 4000
 HISTORY_TURNS = 10
 HISTORY_CHARS = 2500
 REVIEW_TEXT_CHARS = 4000
+DROP_HEADING = "Drop findings"
+CARD_RE = re.compile(r'<article[^>]*\bdata-card="([^"]+)"[^>]*>.*?<h3[^>]*>(.*?)</h3>', re.S)
+DROP_RE = re.compile(r"\n*\**" + DROP_HEADING + r"\**:?\s*\n+```[^\n]*\n(.*?)```\s*", re.S | re.I)
 
 
 class ChatError(Exception):
@@ -42,6 +47,29 @@ def messages(name):
     return [{"id": key, **docs[key]} for key in sorted(docs)]
 
 
+def cards(page_file):
+    """The page's finding cards, card id -> title, as Ignore keys them."""
+    found = {}
+    for card, title in CARD_RE.findall(page_file.read_text()):
+        found.setdefault(card, html.unescape(re.sub(r"<[^>]+>", "", title)).strip())
+    return found
+
+
+def drop_findings(name, text):
+    """Ignores the cards an answer lists under "Drop findings", the same doc the Ignore button writes,
+    and swaps that block for a line saying what was ignored."""
+    match = DROP_RE.search(text)
+    if not match:
+        return text
+    known = cards(review_page.source(name))
+    dropped = [card for card in dict.fromkeys(match.group(1).split()) if card in known]
+    for card in dropped:
+        page_db.set_doc(name, "ignored", card, {"title": known[card], "at": page_db.now()})
+    note = ("Ignored on the page: " + "; ".join(known[card] for card in dropped) + "."
+            if dropped else "No finding on the page matched, so nothing was ignored.")
+    return (text[:match.start()].rstrip() + "\n\n_" + note + "_\n" + text[match.end():]).strip()
+
+
 def prompt_for(repo, number, commit, page_file, history, question, review_text=""):
     lines = [
         f"You are answering my questions about GitHub pull request https://github.com/{repo}/pull/{number}.",
@@ -50,7 +78,7 @@ def prompt_for(repo, number, commit, page_file, history, question, review_text="
         "not the checkout's current files, which may be on another branch.",
         f"My review of this PR (findings, verdict, architecture) is the HTML file {page_file}; read it when the "
         "question is about a finding or the verdict.",
-        "This is read-only: never edit files, run tests, check out branches or post anything to GitHub.",
+        "Never edit files, run tests, check out branches or post anything to GitHub yourself.",
         "Answer briefly and directly in Markdown, lead with the answer, and point at code as `path:line` "
         "with a short snippet when it helps. Say so when you aren't sure.",
     ]
@@ -69,6 +97,17 @@ def prompt_for(repo, number, commit, page_file, history, question, review_text="
         for message in history[-HISTORY_TURNS:]:
             who = "Me" if message["role"] == "user" else "You"
             lines.append(f"{who}: {message['text'][:HISTORY_CHARS]}")
+    findings = cards(page_file)
+    if findings:
+        lines.append("\nThe findings on the page, as card id: title:\n" +
+                     "\n".join(f"- {card}: {title}" for card, title in findings.items()))
+        lines.append(f"Answer format rule: when I ask to drop, ignore or dismiss findings, or agree that one is "
+                     f"wrong, end your answer with the heading **{DROP_HEADING}** followed by one fenced code block "
+                     "listing their card ids, one per line. This block is only text in your answer, not an edit, so "
+                     "plan or read-only mode allows it: the page that shows your answer reads the block and ignores "
+                     "those cards itself. So say the findings are dropped, and don't tell me to click Ignore, edit the "
+                     "HTML or use another session, even if earlier answers did. Never list a finding I didn't ask to "
+                     "drop.")
     lines.append(f"\nMy question: {question}")
     return "\n".join(lines)
 
@@ -122,6 +161,7 @@ class Chat:
         started = time.monotonic()
         try:
             text = reviewers.ask(reviewer, prompt, checkout, env, extra_dirs=[review_config.REVIEWS_DIR, review_config.ROOT])
+            text = drop_findings(name, text)
             state = "done"
         except reviewers.ReviewerError as error:
             text, state = str(error), "failed"
