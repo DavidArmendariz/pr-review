@@ -20,6 +20,9 @@
   main { max-width: 920px; margin: 0 auto; padding: 24px 16px 64px; }
   header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
   h1 { font-size: 20px; margin: 0; flex: 1; }
+  .crumb { color: var(--muted); text-decoration: none; font-size: 20px; font-weight: 600; }
+  .crumb:hover { color: var(--text); text-decoration: underline; }
+  .crumb-sep { color: var(--muted); font-size: 20px; margin: 0 -4px; }
   h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 24px 0 8px; font-weight: 600; }
   .sub { color: var(--muted); font-size: 13px; }
   button { font: inherit; font-size: 13px; border: 1px solid var(--border); background: var(--card); color: var(--text);
@@ -116,9 +119,9 @@
 <body>
 <main>
   <header>
+    <a class="crumb" id="back" href="/" hidden>Review inbox</a><span class="crumb-sep" id="back-sep" hidden>/</span>
     <h1 id="page-title">Review inbox</h1>
     <span class="sub" id="status">Loading…</span>
-    <a class="btn" id="back" href="/" hidden>Inbox</a>
     <a class="btn" href="/settings">Settings</a>
     <button id="refresh">Refresh</button>
     <a class="bell" id="bell" href="/notifications" title="Replies to your comments" aria-label="Notifications">
@@ -152,6 +155,7 @@ const NOTIFICATIONS = location.pathname === "/notifications";
 if (NOTIFICATIONS) {
   document.getElementById("page-title").textContent = "Notifications";
   document.getElementById("back").hidden = false;
+  document.getElementById("back-sep").hidden = false;
   document.getElementById("bell").classList.add("here");
 }
 const SEEN_KEY = "pr-review:seen-replies";

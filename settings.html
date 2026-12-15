@@ -29,6 +29,9 @@
   .content > .section.active { display: block; }
   @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } .sidebar { position: static; } }
   header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 24px; }
+  .crumb { color: var(--muted); text-decoration: none; font-size: 20px; font-weight: 600; }
+  .crumb:hover { color: var(--text); text-decoration: underline; }
+  .crumb-sep { color: var(--muted); font-size: 20px; margin: 0 -4px; }
   h1 { font-size: 20px; margin: 0; flex: 1; }
   a { color: var(--accent); }
   .section { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
@@ -97,7 +100,7 @@
 </head>
 <body>
 <main>
-  <header><h1>Settings</h1><span id="status"></span><a href="/">Back to the inbox</a></header>
+  <header><a class="crumb" href="/">Review inbox</a><span class="crumb-sep">/</span><h1>Settings</h1><span id="status"></span></header>
 
   <div class="layout">
   <nav class="sidebar" aria-label="Settings sections">
