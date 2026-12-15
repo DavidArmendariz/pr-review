@@ -42,6 +42,8 @@
   .reviewers { display: inline-flex; align-items: center; gap: 8px; }
   .reviewers button { height: 26px; padding: 0 10px; font-size: 12.5px; border-radius: 999px; }
   .face.pending { opacity: .35; filter: grayscale(1); }
+  .face.approved { border-color: var(--good); } .face.changes { border-color: var(--bad); }
+  .author-face { width: 16px; height: 16px; border-radius: 50%; vertical-align: -3px; margin-right: 5px; }
   .ask-bar a { font-size: 12.5px; color: var(--muted); }
   .faces { display: flex; padding-left: 6px; }
   .faces > * { margin-left: -6px; display: inline-flex; }
@@ -220,7 +222,7 @@ function row(pr) {
       <div class="title"><a href="${esc(pr.url)}" target="_blank" rel="noopener">${esc(pr.title)}</a></div>
       <div class="meta">
         <span>${esc(pr.repository.name)}#${pr.number}</span>
-        <span>${esc(pr.author.login)}</span>
+        <span><img class="author-face" src="https://github.com/${encodeURIComponent(pr.author.login)}.png?size=32" alt="" loading="lazy">${esc(pr.author.login)}</span>
         <span class="${waiting > 48 ? "old" : ""}">opened ${age(pr.createdAt)} ago</span>
         ${status.join(" · ")}
         ${pr.isDraft ? '<span class="chip">draft</span>' : ""}
@@ -230,7 +232,7 @@ function row(pr) {
     <div class="actions">
       ${reviewActions(pr)}
       <span class="notes">${notes.join('<span class="sep">·</span>')}</span>
-      ${(pr.otherReviewers || []).length ? `<span class="reviewers"><span class="faces">${pr.otherReviewers.map(person => face(person)).join("")}</span></span>` : ""}
+      ${(pr.otherReviewers || []).length ? `<span class="reviewers"><span class="faces">${pr.otherReviewers.map(person => face(person, false, pr)).join("")}</span></span>` : ""}
       <button data-done="${esc(pr.key)}">${pr.done ? "Undo" : "Done"}</button>
     </div>
   </div>`;
@@ -338,9 +340,11 @@ function mineSection(list, acct) {
   return `<details data-section="${id}" ${isOpen(id) ? "open" : ""}><summary class="with-ask"><h2>${title}</h2>${askBar(acct)}</summary>${rows}</details>`;
 }
 
-function face(person, pending = false) {
-  const cls = pending ? "face pending" : "face";
-  const tip = esc(person) + (pending ? ": not asked yet" : "");
+// A reviewer's avatar: faded while not asked yet, ringed green once approving, red when asking for changes.
+function face(person, pending = false, pr = {}) {
+  const verdict = (pr.approvedBy || []).includes(person) ? "approved" : (pr.changesRequestedBy || []).includes(person) ? "changes" : "";
+  const cls = ["face", pending && "pending", verdict].filter(Boolean).join(" ");
+  const tip = esc(person) + (pending ? ": not asked yet" : verdict === "approved" ? ": approved" : verdict === "changes" ? ": requested changes" : "");
   const inner = person.includes("/") ? `<span class="${cls}">${esc(person.split("/")[1][0].toUpperCase())}</span>`
     : `<img class="${cls}" src="https://github.com/${encodeURIComponent(person)}.png?size=44" alt="${esc(person)}" loading="lazy">`;
   return `<span data-tip="${tip}">${inner}</span>`;
@@ -357,8 +361,8 @@ function reviewersOn(pr, acct) {
   const others = pr.otherReviewers || [];
   if (pr.isDraft || (!people.length && !others.length)) return "";
   const toAsk = pr.toAsk || [];
-  const faces = people.map(person => face(person, toAsk.includes(person))).join("")
-    + others.map(person => face(person)).join("");
+  const faces = people.map(person => face(person, toAsk.includes(person), pr)).join("")
+    + others.map(person => face(person, false, pr)).join("");
   if (!people.length) return `<span class="reviewers"><span class="faces">${faces}</span></span>`;
   const note = askNotes[pr.key] ? `<span class="ask-note err">${askNotes[pr.key]}</span>` : "";
   const action = toAsk.length

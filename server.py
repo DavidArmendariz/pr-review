@@ -501,6 +501,8 @@ def pr_details(account, pr, done, reviews, generating):
         "changesRequested": sum(r["state"] == "CHANGES_REQUESTED" for r in latest),
         "youReviewed": any(r["author"].get("login") == account.login for r in latest),
         "otherReviewers": other_reviewers(account, view, ()),
+        "approvedBy": [r["author"]["login"] for r in latest if r["state"] == "APPROVED" and r["author"].get("login") != account.login],
+        "changesRequestedBy": [r["author"]["login"] for r in latest if r["state"] == "CHANGES_REQUESTED" and r["author"].get("login") != account.login],
         "done": done.get(key) == view["headRefOid"],
         "reviewUrl": local_review_url(repo, pr["number"]),
         "reviewer": entry.get("reviewer"),
