@@ -79,7 +79,8 @@ DOC_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,120}$")
 
 SEARCH_FIELDS = "number,title,repository,author,url,updatedAt,createdAt,isDraft"
 VIEW_FIELDS = "headRefOid,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup,latestReviews"
-FAILED = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}
+# A cancelled run was superseded or stopped (e.g. a workflow concurrency group), not broken.
+FAILED = {"FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}
 PENDING = {"PENDING", "IN_PROGRESS", "QUEUED", "EXPECTED", "WAITING", "REQUESTED"}
 
 THREADS_QUERY = """
