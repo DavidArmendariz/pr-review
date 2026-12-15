@@ -160,7 +160,7 @@ class Chat:
     def answer(self, name, answer_id, pending, reviewer, prompt, checkout, env):
         started = time.monotonic()
         try:
-            text = reviewers.ask(reviewer, prompt, checkout, env, extra_dirs=[review_config.REVIEWS_DIR, review_config.ROOT])
+            text = reviewers.ask(reviewer, prompt, checkout, env)
             text = drop_findings(name, text)
             state = "done"
         except reviewers.ReviewerError as error:

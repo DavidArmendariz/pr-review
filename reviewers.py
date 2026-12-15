@@ -295,11 +295,12 @@ def log_path(name):
 
 
 ASK_TIMEOUT = 15 * 60
+GROK_CHAT_SANDBOX = "review-chat"
 CLAUDE_READ_TOOLS = ["Read", "Grep", "Glob", "Bash(git show:*)", "Bash(git diff:*)", "Bash(git log:*)",
                      "Bash(git grep:*)", "Bash(gh pr view:*)", "Bash(gh pr diff:*)", "Bash(gh api:*)"]
 
 
-def ask(reviewer_id, prompt, cwd, env, extra_dirs=()):
+def ask(reviewer_id, prompt, cwd, env):
     """Answers one question read-only and returns the answer text. Raises ReviewerError."""
     engine, model = split(reviewer_id)
     env = {**env, "PR_REVIEW_ENGINE": engine}
@@ -308,8 +309,9 @@ def ask(reviewer_id, prompt, cwd, env, extra_dirs=()):
             args = ["claude", "-p", "--model", model, "--allowedTools", *CLAUDE_READ_TOOLS,
                     "--disallowedTools", "Edit", "Write", "NotebookEdit", "--", prompt]
         elif engine == "grok":
-            args = ["grok", "--permission-mode", "plan", "--trust", "--output-format", "plain", "--model", model,
-                    "--cwd", cwd, *grok_dirs(cwd, extra_dirs), "--single", prompt]
+            # Headless plan mode ends the run with no answer at the first command it can't approve.
+            args = ["grok", "--sandbox", GROK_CHAT_SANDBOX, "--always-approve", "--trust", "--output-format", "plain",
+                    "--model", model, "--cwd", cwd, "--single", prompt]
         else:
             answer_file = Path(tmp) / "answer.md"
             args = ["codex", "exec", "-m", model, "-s", "read-only", "--skip-git-repo-check", "-C", cwd,

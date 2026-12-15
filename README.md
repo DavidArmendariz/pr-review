@@ -100,7 +100,7 @@ nothing goes to GitHub without a press. Without one, the skill's defaults apply.
 
 Each review page has a chat button at the bottom right. Pick who answers (any reviewer switched
 on in Settings), ask anything about the PR, and the answer reads the code at the reviewed commit,
-read-only: Claude Code with read tools only, Grok in plan mode, Codex in its read-only sandbox.
+read-only: Claude Code with read tools only, Grok and Codex in a read-only sandbox.
 The conversation is kept with the page (in its `.db.json`), so it's there next time; Clear
 starts over.
 
@@ -118,6 +118,13 @@ macOS `say` instead, `off` gives captions only. Needs Google Chrome and `brew in
 Needs Claude Code (and optionally Grok Build and Codex), Python 3 (standard library only), and `gh` logged in to every GitHub
 account you'll list (`gh auth login`, once per account).
 Grok only adds a folder it already trusts: run `grok --trust` once in this folder before the first Grok review.
+Grok chat answers run under a `review-chat` sandbox profile; add it to `~/.grok/sandbox.toml`:
+
+```toml
+[profiles.review-chat]
+extends = "read-only"
+restrict_network = false
+```
 
 1. Run `./setup.sh`. The first time, it creates `config.json` from `config.example.json` and
    stops.
