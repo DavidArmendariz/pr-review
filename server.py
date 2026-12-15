@@ -78,7 +78,7 @@ PAGE_COLLECTIONS = ("requests", "threads", "ignored")
 DOC_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,120}$")
 
 SEARCH_FIELDS = "number,title,repository,author,url,updatedAt,createdAt,isDraft"
-VIEW_FIELDS = "headRefOid,additions,deletions,changedFiles,reviewDecision,statusCheckRollup,latestReviews"
+VIEW_FIELDS = "headRefOid,headRefName,baseRefName,additions,deletions,changedFiles,reviewDecision,statusCheckRollup,latestReviews"
 FAILED = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"}
 PENDING = {"PENDING", "IN_PROGRESS", "QUEUED", "EXPECTED", "WAITING", "REQUESTED"}
 
@@ -446,6 +446,8 @@ def pr_details(account, pr, done, reviews, generating):
         "repo": repo,
         "key": key,
         "sha": view["headRefOid"],
+        "head": view["headRefName"],
+        "base": view["baseRefName"],
         "additions": view["additions"],
         "deletions": view["deletions"],
         "changedFiles": view["changedFiles"],
@@ -487,7 +489,7 @@ def list_reviewing(account, done, reviews, generating):
                 merged[(pr["repository"]["nameWithOwner"], pr["number"])] = pr
     with ThreadPoolExecutor(max_workers=8) as pool:
         prs = list(pool.map(lambda pr: pr_details(account, pr, done, reviews, generating), merged.values()))
-    return sorted((p for p in prs if not BUTTONS.just_approved(p["key"], p["sha"])), key=lambda p: p["createdAt"])
+    return group_stacks(sorted((p for p in prs if not BUTTONS.just_approved(p["key"], p["sha"])), key=lambda p: p["createdAt"]))
 
 
 def unresolved_threads(account, repo, number):
@@ -515,7 +517,7 @@ def unresolved_threads(account, repo, number):
 def my_pr_details(account, pr, people=()):
     repo = pr["repository"]["nameWithOwner"]
     view = account.gh_json(["pr", "view", str(pr["number"]), "-R", repo, "--json",
-                            "headRefOid,reviewDecision,statusCheckRollup,latestReviews,mergeable,additions,deletions,changedFiles,reviewRequests,body"])
+                            "headRefOid,headRefName,baseRefName,reviewDecision,statusCheckRollup,latestReviews,mergeable,additions,deletions,changedFiles,reviewRequests,body"])
     reviews = [r for r in view["latestReviews"] if (r["author"] or {}).get("login") not in (account.login, None)
                and not r["author"]["login"].endswith("[bot]")]
     threads = unresolved_threads(account, repo, pr["number"])
@@ -544,6 +546,8 @@ def my_pr_details(account, pr, people=()):
         "approvedBy": [r["author"]["login"] for r in reviews if r["state"] == "APPROVED"],
         "changesRequestedBy": changes_requested,
         "conflict": view["mergeable"] == "CONFLICTING",
+        "head": view["headRefName"],
+        "base": view["baseRefName"],
         "threads": threads,
         "attention": attention,
         "toAsk": [] if pr["isDraft"] else still_to_ask(account, view, people),
@@ -637,7 +641,39 @@ def list_mine(account):
             pr["explaining"] = running.get(pr["key"])
     prs.sort(key=lambda p: p["updatedAt"], reverse=True)
     prs.sort(key=lambda p: (not p["approvedBy"], not p["attention"], p["isDraft"]))
-    return prs
+    return group_stacks(prs)
+
+
+def group_stacks(prs):
+    """Keeps each stack of my PRs together, bottom to tip, where its best-placed PR would be.
+    A PR is in a stack when its base branch is the head of another of my open PRs in the same repo."""
+    by_head = {(pr["repo"], pr["head"]): pr for pr in prs}
+    def bottom(pr):
+        seen = set()
+        while (pr["repo"], pr["base"]) in by_head and pr["key"] not in seen:
+            seen.add(pr["key"])
+            pr = by_head[(pr["repo"], pr["base"])]
+        return pr
+    stacks = {}
+    for pr in prs:
+        stacks.setdefault(bottom(pr)["key"], []).append(pr)
+    ordered, placed = [], set()
+    for pr in prs:
+        root = bottom(pr)["key"]
+        if root in placed:
+            continue
+        placed.add(root)
+        members = stacks[root]
+        if len(members) > 1:
+            chain, current = [], by_head[(members[0]["repo"], bottom(pr)["head"])]
+            while current:
+                chain.append(current)
+                current = next((m for m in members if m["base"] == current["head"]), None)
+            members = chain + [m for m in members if m not in chain]
+            for position, member in enumerate(members, 1):
+                member["stack"] = {"id": root, "position": position, "size": len(members)}
+        ordered += members
+    return ordered
 
 
 def organization_list(account, org, field, key):
