@@ -547,6 +547,7 @@ def my_pr_details(account, pr, people=()):
         "threads": threads,
         "attention": attention,
         "toAsk": [] if pr["isDraft"] else still_to_ask(account, view, people),
+        "otherReviewers": other_reviewers(account, view, people),
         "hasExplainer": EXPLAINER_MARKER in (view.get("body") or ""),
         "canExplain": explainer_available(account, repo),
     }
@@ -572,10 +573,10 @@ def explainer_available(account, repo):
 
 def explainer_command(folder, from_settings, number):
     if not from_settings:
-        return ["claude", "--bg", "-n", f"Explainer #{number}", f"/pr-explainer {number}"]
-    prompt = (f"Run the pr-explainer skill for PR {number}. First read {folder}/SKILL.md in full, then follow it "
-              f"exactly. Its scripts are in {folder}/scripts: use that folder wherever the skill builds the path "
-              f"to its scripts or assets from the repo root.")
+        return ["claude", "--bg", "-n", f"Explainer #{number}", f"/pr-explainer {number} target=github"]
+    prompt = (f"Run the pr-explainer skill with the arguments {number} target=github. First read {folder}/SKILL.md "
+              f"in full, then follow it exactly. Its scripts are in {folder}/scripts: use that folder wherever the "
+              f"skill builds the path to its scripts or assets from the repo root.")
     return ["claude", "--bg", "-n", f"Explainer #{number}", "--add-dir", str(folder), prompt]
 
 
@@ -672,6 +673,18 @@ def people_to_ask(account, repo, number, people):
     view = json.loads(account.run(["gh", "pr", "view", str(number), "-R", repo, "--json", "reviewRequests,latestReviews"],
                                   cached=False))
     return still_to_ask(account, view, people)
+
+
+def other_reviewers(account, view, people):
+    """Reviewers on this PR outside my people list: asked (users and teams) or already reviewed, not me or bots."""
+    mine = {person.lower() for person in people} | {account.login.lower()}
+    found = [request.get("login") or request["slug"] for request in view["reviewRequests"]]
+    found += [(review.get("author") or {}).get("login", "") for review in view["latestReviews"]]
+    found = [login for login in found
+             if login and not login.endswith("[bot]") and login not in account.bugbot and login not in account.noise]
+    seen = set()
+    return [person for person in found
+            if person.lower() not in mine and person.lower() not in seen and not seen.add(person.lower())]
 
 
 def still_to_ask(account, view, people):

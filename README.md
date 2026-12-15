@@ -52,11 +52,11 @@ read to their own providers: check that's allowed for each repo.
 In **Your PRs**, a PR whose description has no reviewer explainer section gets an **Add explainer**
 button. The skill comes from the folder set for that account in Settings (**PR explainer skill**),
 or, when that is blank, from the repo's own `.claude/skills/pr-explainer`; with neither there is no
-button. It starts a `claude --bg` session in the PR's checkout, under the account's Claude profile:
-`/pr-explainer <number>` for the repo's own copy, or a prompt to read and follow the configured
-folder's `SKILL.md` (with `--add-dir` on that folder) for a configured one. The skill stops after the first publish to ask you to share the page with the
-organization, so attach with the `claude attach` command on the row to answer it. The row shows
-the run until the PR description carries the explainer section, or for 2 hours.
+button. It starts a `claude --bg` session in the PR's checkout, under the account's Claude profile,
+with `target=github`: the skill writes the whole explainer into the PR description (videos
+included) instead of a claude.ai Artifact, so it runs without stopping to ask you anything. The row
+shows the run, with a `claude attach` command to watch it, until the PR description carries the
+explainer section, or for 2 hours.
 
 ## Automatic reviews
 

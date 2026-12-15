@@ -31,7 +31,8 @@
   .row.stacked { position: relative; }
   .row.is-approved .main { padding-right: 30px; }
   .row .approved-mark { position: absolute; top: 12px; right: 14px; color: var(--good); display: inline-flex; cursor: default; }
-  .reviewers { display: inline-flex; align-items: center; gap: 8px; margin-left: 8px; }
+  .row-end { display: inline-flex; align-items: center; gap: 14px; }
+  .reviewers { display: inline-flex; align-items: center; gap: 8px; }
   .reviewers button { height: 26px; padding: 0 10px; font-size: 12.5px; border-radius: 999px; }
   .face.pending { opacity: .35; filter: grayscale(1); }
   .ask-bar a { font-size: 12.5px; color: var(--muted); }
@@ -255,11 +256,11 @@ function repliesBlock() {
 function explainerAction(pr) {
   if (pr.explaining) {
     const mins = Math.max(0, Math.round((Date.now() - new Date(pr.explaining.started)) / 60000));
-    return `<span class="gen">Building explainer… ${mins}m · <code data-copy="claude attach ${esc(pr.explaining.id)}" title="Click to copy. Attach to answer its questions, like sharing the page with the org">claude attach ${esc(pr.explaining.id)}</code></span>`;
+    return `<span class="gen">Building explainer… ${mins}m · <code data-copy="claude attach ${esc(pr.explaining.id)}" title="Click to copy, to watch the run">claude attach ${esc(pr.explaining.id)}</code></span>`;
   }
   const note = flashes[pr.key] ? `<span class="flash">${esc(flashes[pr.key])}</span>` : "";
   if (pr.hasExplainer || !pr.canExplain) return note;
-  return `<button data-explainer="${esc(pr.key)}" title="Runs /pr-explainer in the background and links the page from the PR">Add explainer</button>${note}`;
+  return `<button data-explainer="${esc(pr.key)}" title="Runs /pr-explainer in the background and writes the explainer into the PR description">Add explainer</button>${note}`;
 }
 
 async function addExplainer(pr, button) {
@@ -304,8 +305,10 @@ function mineRow(pr, acct) {
     <div class="actions">
       <a class="btn" href="${esc(pr.url)}" target="_blank" rel="noopener">Open on GitHub</a>
       ${explainerAction(pr)}
-      ${reviewersOn(pr, acct)}
-      ${pr.attention.length ? `<span class="needs push-right">needs you</span>` : `<span class="calm push-right">all clear</span>`}
+      <span class="row-end push-right">
+        ${reviewersOn(pr, acct)}
+        ${pr.attention.length ? `<span class="needs">needs you</span>` : `<span class="calm">all clear</span>`}
+      </span>
     </div>
   </div>`;
 }
@@ -334,9 +337,12 @@ function askBar(acct) {
 // My reviewers on one PR: solid once asked or approving, faded while still to ask.
 function reviewersOn(pr, acct) {
   const people = peopleByAccount[acct] || [];
-  if (!people.length || pr.isDraft) return "";
+  const others = pr.otherReviewers || [];
+  if (pr.isDraft || (!people.length && !others.length)) return "";
   const toAsk = pr.toAsk || [];
-  const faces = people.map(person => face(person, toAsk.includes(person))).join("");
+  const faces = people.map(person => face(person, toAsk.includes(person))).join("")
+    + others.map(person => face(person)).join("");
+  if (!people.length) return `<span class="reviewers"><span class="faces">${faces}</span></span>`;
   const note = askNotes[pr.key] ? `<span class="ask-note err">${askNotes[pr.key]}</span>` : "";
   const action = toAsk.length
     ? `<button data-ask-people="${esc(pr.key)}" title="Requests a review from ${esc(toAsk.join(", "))}">Request review</button>`
