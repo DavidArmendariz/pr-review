@@ -654,6 +654,30 @@ def explaining_state(prs):
         return live
 
 
+def runs():
+    """Running reviews and explainers, each with the command that watches it in a terminal: claude runs are
+    attached to, Grok and Codex runs have their log followed."""
+    def claude_run(key, entry, label, account):
+        return {"key": key, "label": label, "engine": "claude", "id": entry["id"], "started": entry["started"],
+                "command": ["claude", "attach", entry["id"]], "env": claude_env(account, {}) if account else {}}
+
+    found = []
+    for key, entry in generating_state(read_json(REVIEWS_INDEX)).items():
+        label = f"{MODES.get(entry.get('mode'), 'Review')} {key} · {entry.get('label', '')}"
+        if entry["engine"] == "claude":
+            account = next((a for a in accounts() if a.name == entry.get("account")), None)
+            found.append(claude_run(key, entry, label, account))
+        else:
+            found.append({"key": key, "label": label, "engine": entry["engine"], "id": entry["id"],
+                          "started": entry["started"], "env": {},
+                          "command": ["tail", "-n", "+1", "-f", str(reviewers.RUNS_DIR / entry["log"])]})
+    with EXPLAIN_LOCK:
+        explaining = read_json(EXPLAIN_FILE)
+    for key, entry in explaining.items():
+        found.append(claude_run(key, entry, f"Explainer {key}", account_for(key.partition("#")[0])))
+    return {"runs": found}
+
+
 def start_explainer(key, repo, number):
     account = account_for(repo)
     folder, from_settings = explainer_skill(account, repo) if account else (None, False)
@@ -858,6 +882,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, {"error": "not found"})
         if path == "/":
             return self.send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
+        if path == "/api/runs":
+            # It hands out commands for the desktop app to run, so only to this machine's own address.
+            return self.send(200, runs()) if self.local_host() else self.send(404, {"error": "not found"})
         if path == "/api/prs":
             return self.send(200, inbox(fresh=parse_qs(urlparse(self.path).query).get("fresh") == ["1"]))
         if path in ("/favicon.svg", "/favicon.ico"):

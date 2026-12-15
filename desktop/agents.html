@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>PR Review · Agents</title>
+<link rel="stylesheet" href="node_modules/@xterm/xterm/css/xterm.css">
+<style>
+  :root { --bg: #111418; --card: #1a1e24; --text: #e6e9ee; --muted: #93a0b0; --border: #2a3039; --accent: #6c9cf0; --good: #6fc285; --bad: #f0706a; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px -apple-system, "Segoe UI", sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; }
+  header .muted { color: var(--muted); font-size: 13px; }
+  button { font: 500 13px -apple-system, sans-serif; border-radius: 8px; padding: 5px 12px; cursor: pointer;
+    border: 1px solid var(--border); background: var(--card); color: var(--text); }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  .chip { border-color: var(--accent); color: var(--accent); }
+  #grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); grid-auto-rows: minmax(320px, 1fr);
+    gap: 10px; padding: 10px; overflow: auto; }
+  .tile { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--border); border-radius: 10px; background: #0b0d10; overflow: hidden; }
+  .tile.done { border-color: color-mix(in srgb, var(--good) 45%, var(--border)); }
+  .tile.failed { border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); }
+  .tile .bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--card); border-bottom: 1px solid var(--border); }
+  .tile .bar .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; }
+  .tile .bar .state { font-size: 12px; color: var(--muted); }
+  .tile .bar button { padding: 2px 8px; }
+  .tile .term { flex: 1; min-height: 0; padding: 4px; }
+  .empty { color: var(--muted); padding: 40px; text-align: center; grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Agents</h1>
+  <span class="muted" id="summary">Looking for running reviews…</span>
+  <span id="closed"></span>
+  <button id="shell" style="margin-left:auto">New shell</button>
+</header>
+<main id="grid"><div class="empty" id="empty">No reviews or explainers are running. New ones open here as they start.</div></main>
+<script src="node_modules/@xterm/xterm/lib/xterm.js"></script>
+<script src="node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+<script src="agents.js"></script>
+</body>
+</html>

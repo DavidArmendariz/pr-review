@@ -163,6 +163,24 @@ to change the tool itself.
   page shows when it's done. Pages are never published to claude.ai: a page there can only
   wake a cloud session, not one on this machine.
 
+## Desktop app
+
+`desktop/` wraps the inbox in an Electron app. It starts `server.py` itself (stop a server you started by
+hand first) and stops it on quit. Closing a window keeps the app running in the menu bar.
+
+- Menu bar and dock badge: the inbox's own count (waiting on you plus unread replies).
+- Notifications for a new review request, a finished review, a new reply, and something new needing you
+  on your own PR. Clicking one opens the matching page. GitHub data is re-fetched every 10 minutes.
+- Hotkeys: ⌘⌥R shows or hides the inbox, ⌘⌥A opens Agents.
+- Agents: a tiled live terminal for every running review and explainer. Claude runs open with
+  `claude attach` and take input; Grok and Codex runs follow their log. New runs open on their own,
+  and New shell opens a login shell.
+- Open at login: in the menu-bar menu, packaged app only.
+
+Build: `cd desktop && npm install && npm run dist`, then move `dist/mac-arm64/PR Review.app` to
+/Applications. The build records this checkout's path, so rebuild if you move the repo. For development,
+`npm start` runs it unpackaged.
+
 ## Layout
 
 - `server.py`, `index.html`, `settings.html`: the inbox and its settings. `review_page.py`:
@@ -171,6 +189,7 @@ to change the tool itself.
 - `.agents/skills/custom-code-review/`: the skill (the cross-tool Agent Skills location), its
   scripts and `reference-page.html`, the
   template every review page starts from (a fictional example review, not a real PR).
+- `desktop/`: the Electron app (`main.js`, and the Agents window in `agents.*`).
 - `setup.sh`: first-time setup, link repair and the `submit_review.py` permission rule.
 - `config.json` (gitignored), `config.example.json`.
 - `reviews/` (gitignored): generated page sources, `index.json` (PR → page and reviewed
