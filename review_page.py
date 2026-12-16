@@ -201,7 +201,6 @@ TOOLS = r"""
   <button class="primary" data-mode="opinion" title="The model above reviews this commit too and adds what it finds to this page">Second opinion</button>
   <button data-mode="demo" title="Runs this PR's code in an isolated copy of the app on this machine and records it working. Takes a while.">Record demo</button>
   <button data-mode="rebuild" title="Build this page again from scratch">Rebuild</button>
-  <button data-agents title="Live terminals for running reviews (⌘⌥A)" hidden>Agents</button>
 </div>
 <script>
 (function () {
@@ -224,8 +223,7 @@ TOOLS = r"""
   function show(info) {
     const run = info.generating;
     box.hidden = false;
-    box.querySelectorAll("button[data-mode], select").forEach(el => { el.hidden = !!run; });
-    box.querySelector("[data-agents]").hidden = !navigator.userAgent.includes("Electron");
+    box.querySelectorAll("button, select").forEach(el => { el.hidden = !!run; });
     if (run) {
       const mins = Math.max(0, Math.round((Date.now() - new Date(run.started)) / 60000));
       const follow = run.log ? ` · <a href="/runs/${run.log}" target="_blank" rel="noopener">log</a>` : "";
@@ -258,8 +256,6 @@ TOOLS = r"""
   }
 
   box.addEventListener("click", async event => {
-    // The desktop app opens its Agents window for this address instead of loading it.
-    if (event.target.closest("[data-agents]")) return void (location.href = "/agents");
     const button = event.target.closest("button[data-mode]");
     if (!button) return;
     const mode = button.dataset.mode;
@@ -1063,8 +1059,12 @@ def render(name):
         page = None
     if page:
         key = json.dumps(f"{page[0]}#{page[1]}").replace("<", "\\u003c")
-        if "<title" not in html.lower():
-            html = html.replace("</style>", f"</style><title>PR {page[1]} review</title>", 1)
+        # The PR's own title, so a tab or window list says which PR it is.
+        heading = re.search(r"<h1[^>]*>(.*?)</h1>", html, re.S | re.I)
+        title = re.sub(r"<[^>]+>", "", heading.group(1)).strip() if heading else f"PR {page[1]} review"
+        html, titled = re.subn(r"<title[^>]*>.*?</title>", lambda _: f"<title>{title}</title>", html, count=1, flags=re.S | re.I)
+        if not titled:
+            html = html.replace("</style>", f"</style><title>{title}</title>", 1)
         tools = THEME + SUBTITLES + LEAN + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key) + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name)).replace("__PAGE_BUILT__", json.dumps(page_built(name)))
         end = html.lower().rfind("</body>")
         html = html[:end] + tools + html[end:] if end >= 0 else html + tools
