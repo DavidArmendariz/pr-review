@@ -174,8 +174,8 @@ hand first) and stops it on quit. Closing a window keeps the app running in the 
 - Tabs: one window with a tab bar. The inbox is the first tab and stays; Review page and run logs open
   in tabs beside it (an open one is reused), and links back to the inbox switch to its tab. A dot marks a
   tab whose review is running. ⌘W closes a tab, ⌘⇧] / ⌘⇧[ or ⌃Tab switch, ⌘1–⌘9 jump; middle-click closes.
-  The icons on the right open Notifications (with the unread-replies count), Past reviews and Settings as
-  tabs, and Agents in its own window.
+  The icons on the right open Notifications (with the unread-replies count), Past reviews, Settings and
+  Agents as tabs. Closing the Agents tab stops the terminals it opened (the runs themselves keep going).
 - Past reviews (`/past`): every review page whose PR has left the inbox, grouped by date, with search
   (⌘F) and a verdict filter; ↑↓ and ↵ open one.
 - Hotkeys: ⌘⌥R shows or hides the window, ⌘⌥A opens Agents.

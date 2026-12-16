@@ -866,14 +866,24 @@ def ask_people(account, repo, number, people):
     return missing
 
 
+# Each account's last good view, shown (marked stale) when GitHub can't be reached, instead of an empty inbox.
+LAST_VIEWS = {}
+
+
 def account_view(account, done, reviews, generating):
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
             reviewing = pool.submit(list_reviewing, account, done, reviews, generating)
             mine = pool.submit(list_mine, account)
-            return {"name": account.name, "login": account.login, "prs": reviewing.result(), "mine": mine.result()}
+            view = {"name": account.name, "login": account.login, "prs": reviewing.result(), "mine": mine.result(),
+                    "at": now_utc().isoformat(timespec="seconds")}
     except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
+        last = LAST_VIEWS.get(account.name)
+        if last:
+            return {**last, "error": str(error), "stale": True}
         return {"name": account.name, "login": account.login, "prs": [], "mine": [], "error": str(error)}
+    LAST_VIEWS[account.name] = view
+    return view
 
 
 PAGE_TITLE_RE = re.compile(r"<h1[^>]*>(.*?)</h1>", re.S | re.I)

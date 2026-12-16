@@ -32,7 +32,6 @@ let activeTabId = null;
 let nextTabId = 1;
 // Review pages with a run going, from the latest look at the inbox, for the tab bar's running dot.
 let runningPages = new Set();
-let agentsWindow = null;
 let watcherWindow = null;
 let tray = null;
 let latestRuns = [];
@@ -116,10 +115,13 @@ function createMainWindow() {
   addTab(ORIGIN, true);
 }
 
-function addTab(url, pinned) {
-  const view = new WebContentsView();
+function addTab(url, pinned, agents = false) {
+  // The agents page talks to its terminals through a preload; web pages get none.
+  const view = new WebContentsView(agents ? {
+    webPreferences: { preload: path.join(__dirname, 'agents-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false },
+  } : {});
   view.setBackgroundColor('#111418');
-  const tab = { id: nextTabId++, view, pinned, title: '' };
+  const tab = { id: nextTabId++, view, pinned, agents, title: '' };
   keepLinksOutside(tab);
   view.webContents.on('page-title-updated', (event, title) => {
     tab.title = title;
@@ -133,7 +135,8 @@ function addTab(url, pinned) {
   });
   mainWindow.contentView.addChildView(view);
   tabs.push(tab);
-  view.webContents.loadURL(url);
+  if (agents) view.webContents.loadFile(path.join(__dirname, 'agents.html'));
+  else view.webContents.loadURL(url);
   selectTab(tab.id);
   return tab;
 }
@@ -171,6 +174,12 @@ function closeTab(id) {
   const tab = tabs[index];
   if (!tab || tab.pinned) return;
   tabs.splice(index, 1);
+  for (const [termId, term] of terminals) {
+    if (term.owner === tab.view.webContents.id) {
+      term.kill();
+      terminals.delete(termId);
+    }
+  }
   mainWindow.contentView.removeChildView(tab.view);
   tab.view.webContents.close();
   if (id === activeTabId) {
@@ -228,7 +237,7 @@ function showInbox(url) {
 function showTab(url) {
   if (!mainWindow) createMainWindow();
   const page = url.split('#')[0];
-  const open = tabs.find(tab => !tab.pinned && tab.view.webContents.getURL().split('#')[0] === page);
+  const open = tabs.find(tab => !tab.pinned && !tab.agents && tab.view.webContents.getURL().split('#')[0] === page);
   if (open) {
     selectTab(open.id);
   } else {
@@ -245,31 +254,23 @@ function toggleWindow() {
   }
 }
 
-// Menu commands act on the page in front: the active tab, or the agents window.
+// Menu commands act on the tab in front.
 function focusedContents() {
-  if (mainWindow && BaseWindow.getFocusedWindow() === mainWindow) return activeTab().view.webContents;
-  return BrowserWindow.getFocusedWindow()?.webContents;
+  return mainWindow && mainWindow.isFocused() ? activeTab().view.webContents : null;
 }
 
 function closeFocused() {
-  if (mainWindow && BaseWindow.getFocusedWindow() === mainWindow) {
-    const tab = activeTab();
-    return tab.pinned ? mainWindow.hide() : closeTab(tab.id);
-  }
-  BrowserWindow.getFocusedWindow()?.close();
+  if (!mainWindow || !mainWindow.isFocused()) return;
+  const tab = activeTab();
+  tab.pinned ? mainWindow.hide() : closeTab(tab.id);
 }
 
 function showAgents() {
-  if (!agentsWindow) {
-    agentsWindow = new BrowserWindow({
-      width: 1400, height: 900, title: 'PR Review · Agents', backgroundColor: '#111418',
-      webPreferences: { preload: path.join(__dirname, 'agents-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false },
-    });
-    hideOnClose(agentsWindow);
-    agentsWindow.loadFile(path.join(__dirname, 'agents.html'));
-  }
-  agentsWindow.show();
-  agentsWindow.focus();
+  if (!mainWindow) createMainWindow();
+  const open = tabs.find(tab => tab.agents);
+  if (open) selectTab(open.id);
+  else addTab(null, false, true);
+  showWindow();
 }
 
 // The badge is the inbox page's own count (waiting on me plus unread replies), read from its title, so the
@@ -423,6 +424,7 @@ ipcMain.handle('runs', async () => {
 function openTerminal(sender, command, extraEnv, cols, rows) {
   const id = `t${terminals.size + 1}-${Date.now()}`;
   const term = pty.spawn(command[0], command.slice(1), { name: 'xterm-256color', cols, rows, cwd: os.homedir(), env: { ...env, ...extraEnv } });
+  term.owner = sender.id;
   terminals.set(id, term);
   term.onData(data => { if (!sender.isDestroyed()) sender.send('terminal-data', id, data); });
   term.onExit(({ exitCode }) => {
