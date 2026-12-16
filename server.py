@@ -136,6 +136,15 @@ class Account:
     def gh_json(self, args):
         return json.loads(self.run(["gh", *args]))
 
+    def pr_view(self, number, repo, fields):
+        """A PR's view; while its CI runs the answer isn't kept, so the next poll sees the checks finish."""
+        args = ["gh", "pr", "view", str(number), "-R", repo, "--json", fields]
+        view = json.loads(self.run(args))
+        if ci_status(view["statusCheckRollup"]) == "running":
+            with GH_CACHE_LOCK:
+                GH_CACHE.pop((self.name, tuple(args)), None)
+        return view
+
     def search(self, query, cached=True):
         args = ["gh", "search", "prs", query, "--state=open", "--json", SEARCH_FIELDS, "--limit", "100"]
         return json.loads(self.run(args, cached=cached))
@@ -483,7 +492,7 @@ def followed_pr(account, key):
 def pr_details(account, pr, done, reviews, generating):
     repo = pr["repository"]["nameWithOwner"]
     key = f"{repo}#{pr['number']}"
-    view = account.gh_json(["pr", "view", str(pr["number"]), "-R", repo, "--json", VIEW_FIELDS])
+    view = account.pr_view(pr["number"], repo, VIEW_FIELDS)
     latest = [r for r in view["latestReviews"] if not r["author"].get("login", "").endswith("[bot]")]
     entry = review_entry(reviews, key)
     mine = next((r for r in latest if r["author"].get("login") == account.login), None)
@@ -603,8 +612,8 @@ def unresolved_threads(account, repo, number):
 
 def my_pr_details(account, pr, people=()):
     repo = pr["repository"]["nameWithOwner"]
-    view = account.gh_json(["pr", "view", str(pr["number"]), "-R", repo, "--json",
-                            "headRefOid,headRefName,baseRefName,reviewDecision,statusCheckRollup,latestReviews,mergeable,additions,deletions,changedFiles,reviewRequests,body"])
+    view = account.pr_view(pr["number"], repo,
+                           "headRefOid,headRefName,baseRefName,reviewDecision,statusCheckRollup,latestReviews,mergeable,additions,deletions,changedFiles,reviewRequests,body")
     reviews = [r for r in view["latestReviews"] if (r["author"] or {}).get("login") not in (account.login, None)
                and not r["author"]["login"].endswith("[bot]")]
     threads = unresolved_threads(account, repo, pr["number"])
