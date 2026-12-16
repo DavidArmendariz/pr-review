@@ -124,6 +124,7 @@
     <a class="crumb" id="back" href="/" hidden>Review inbox</a><span class="crumb-sep" id="back-sep" hidden>/</span>
     <h1 id="page-title">Review inbox</h1>
     <span class="sub" id="status">Loading…</span>
+    <a class="btn" id="agents" href="/agents" title="Live terminals for running reviews (⌘⌥A)" hidden>Agents</a>
     <a class="btn" href="/settings">Settings</a>
     <button id="refresh">Refresh</button>
     <a class="bell" id="bell" href="/notifications" title="Replies to your comments and new comments on your PRs" aria-label="Notifications">
@@ -134,6 +135,7 @@
   <div id="list"></div>
 </main>
 <script>
+document.getElementById("agents").hidden = !navigator.userAgent.includes("Electron");
 const DEFAULT_OPEN = ["you", "following", "mine"];
 const toggled = new Map();
 let accountsData = [];

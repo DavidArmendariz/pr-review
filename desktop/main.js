@@ -12,6 +12,8 @@ const ROOT = app.isPackaged
   : path.resolve(__dirname, '..');
 const PORT = process.env.PR_REVIEW_PORT || '8765';
 const ORIGIN = `http://127.0.0.1:${PORT}`;
+// Pages link here to open the Agents window; the server has no such page.
+const AGENTS_URL = `${ORIGIN}/agents`;
 const INBOX_HOTKEY = 'CommandOrControl+Alt+R';
 const AGENTS_HOTKEY = 'CommandOrControl+Alt+A';
 // The server caches GitHub answers for 30 minutes; a fresh fetch this often keeps new requests and replies timely.
@@ -67,7 +69,9 @@ async function startServer() {
 
 function keepLinksOutside(window) {
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith(ORIGIN)) {
+    if (url === AGENTS_URL) {
+      showAgents();
+    } else if (url.startsWith(ORIGIN)) {
       window.loadURL(url);
     } else {
       shell.openExternal(url);
@@ -75,7 +79,10 @@ function keepLinksOutside(window) {
     return { action: 'deny' };
   });
   window.webContents.on('will-navigate', (event, url) => {
-    if (!url.startsWith(ORIGIN)) {
+    if (url === AGENTS_URL) {
+      event.preventDefault();
+      showAgents();
+    } else if (!url.startsWith(ORIGIN)) {
       event.preventDefault();
       shell.openExternal(url);
     }

@@ -226,7 +226,8 @@ TOOLS = r"""
     box.querySelectorAll("button, select").forEach(el => { el.hidden = !!run; });
     if (run) {
       const mins = Math.max(0, Math.round((Date.now() - new Date(run.started)) / 60000));
-      const follow = run.log ? ` · <a href="/runs/${run.log}" target="_blank" rel="noopener">log</a>` : "";
+      const follow = (run.log ? ` · <a href="/runs/${run.log}" target="_blank" rel="noopener">log</a>` : "")
+        + (navigator.userAgent.includes("Electron") ? ' · <a href="/agents" title="Open its live terminal (⌘⌥A)">watch live</a>' : "");
       state.innerHTML = `${VERBS[run.mode] || "Working"}… ${mins}m · ${run.label || ""}${follow}`;
     } else if (wasRunning) {
       state.innerHTML = 'Finished · <a href="">reload</a>';
