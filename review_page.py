@@ -348,20 +348,30 @@ CHAT_WIDGET = r"""
     #pr-chat .fab .dot { position: absolute; top: 4px; right: 4px; width: 12px; height: 12px; border-radius: 50%;
       background: #e0a84a; border: 2px solid var(--c-bg); display: none; }
     #pr-chat.busy .fab .dot { display: block; }
-    #pr-chat .panel { position: fixed; right: 22px; bottom: 88px; z-index: 60; width: min(500px, calc(100vw - 32px));
-      height: min(600px, calc(100vh - 120px)); display: none; flex-direction: column; background: var(--c-panel);
+    #pr-chat .panel { position: fixed; right: 22px; bottom: 88px; z-index: 60; width: min(720px, calc(100vw - 32px));
+      height: min(600px, calc(100vh - 120px)); display: flex; flex-direction: column; background: var(--c-panel);
       color: var(--c-text); border: 1px solid var(--c-line); border-radius: 14px; box-shadow: 0 16px 48px rgba(0,0,0,.5); overflow: hidden; }
-    #pr-chat.open .panel { display: flex; }
+    /* Closing shrinks the panel into the chat button; opening grows it back out. */
+    #pr-chat .panel { transform-origin: calc(100% - 27px) calc(100% + 39px); opacity: 0; transform: scale(.15); visibility: hidden;
+      pointer-events: none; transition: transform .22s cubic-bezier(.4, 0, 1, 1), opacity .2s ease-in, visibility 0s linear .22s; }
+    #pr-chat.open .panel { opacity: 1; transform: none; visibility: visible; pointer-events: auto;
+      transition: transform .28s cubic-bezier(.2, .9, .3, 1.08), opacity .16s ease-out, visibility 0s; }
+    @media (prefers-reduced-motion: reduce) { #pr-chat .panel, #pr-chat.open .panel { transition: none; } }
+    #pr-chat .grip { position: absolute; left: 0; top: 0; bottom: 0; width: 6px; cursor: ew-resize; z-index: 1; }
+    #pr-chat .grip:hover, #pr-chat .grip.dragging { background: color-mix(in srgb, var(--c-accent) 35%, transparent); }
     #pr-chat .head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--c-line); }
     #pr-chat .head strong { flex: 1; font-size: 14px; }
     #pr-chat select { font: inherit; font-size: 12px; max-width: 240px; background-color: var(--c-bg); color: var(--c-text);
       border: 1px solid var(--c-line); border-radius: 6px; padding: 2px 6px; cursor: pointer; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2393a0b0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 7px center; padding-right: 22px; }
     #pr-chat .icon { background: none; border: none; color: var(--c-muted); cursor: pointer; font-size: 12.5px; padding: 2px 4px; }
     #pr-chat .icon:hover { color: var(--c-text); }
+    #pr-chat [data-close] { display: inline-flex; margin-left: 8px; padding-left: 12px; border-left: 1px solid var(--c-line); border-radius: 0; }
     #pr-chat .log { flex: 1; overflow-y: auto; padding: 14px 12px; display: flex; flex-direction: column; gap: 12px; }
     #pr-chat .hello { color: var(--c-muted); font-size: 13px; margin: auto 8px; text-align: center; }
     #pr-chat .msg { max-width: 92%; overflow-wrap: anywhere; }
     #pr-chat .msg.me { align-self: flex-end; background: var(--c-me); padding: 8px 12px; border-radius: 12px 12px 2px 12px; white-space: pre-wrap; }
+    #pr-chat .msg.me.queued { opacity: .6; border: 1px dashed var(--c-accent); }
+    #pr-chat .msg.me .queued-tag { display: block; font-size: 11.5px; color: var(--c-muted); margin-top: 2px; }
     #pr-chat .msg.bot { align-self: flex-start; }
     #pr-chat .msg.bot .who { color: var(--c-muted); font-size: 11.5px; margin-bottom: 2px; }
     #pr-chat .msg.bot .body > :first-child { margin-top: 0; } #pr-chat .msg.bot .body > :last-child { margin-bottom: 0; }
@@ -388,6 +398,7 @@ CHAT_WIDGET = r"""
     <span class="dot"></span>
   </button>
   <div class="panel" role="dialog" aria-label="Ask about this PR">
+    <div class="grip" title="Drag to resize"></div>
     <div class="head"><strong>Ask about this PR</strong><select title="Who answers"></select>
       <button class="icon" type="button" data-clear title="Start a new conversation">Clear</button>
       <button class="icon" type="button" data-close title="Close" aria-label="Close">✕</button></div>
@@ -410,9 +421,29 @@ CHAT_WIDGET = r"""
   const select = root.querySelector("select");
   const errorBox = root.querySelector(".error");
   const OPEN_KEY = "pr-chat-open:" + NAME;
+  const WIDTH_KEY = "pr-chat-width";
+  const panel = root.querySelector(".panel");
+  const grip = root.querySelector(".grip");
+  // Dragging the left edge sets the width, kept for every review page; the CSS caps it to the window.
+  const setWidth = px => { panel.style.width = `min(${Math.max(360, Math.round(px))}px, calc(100vw - 32px))`; };
+  if (Number(localStorage.getItem(WIDTH_KEY))) setWidth(Number(localStorage.getItem(WIDTH_KEY)));
+  grip.addEventListener("pointerdown", event => {
+    event.preventDefault();
+    grip.setPointerCapture(event.pointerId);
+    grip.classList.add("dragging");
+    const right = panel.getBoundingClientRect().right;
+    const move = e => setWidth(right - e.clientX);
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", () => {
+      grip.removeEventListener("pointermove", move);
+      grip.classList.remove("dragging");
+      localStorage.setItem(WIDTH_KEY, String(Math.round(panel.getBoundingClientRect().width)));
+    }, { once: true });
+  });
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   let messages = [];
   let ticker = null;
+  let sending = false;
 
   function markdown(text) {
     if (!window.marked) return `<p style="white-space: pre-wrap">${esc(text)}</p>`;
@@ -440,9 +471,13 @@ CHAT_WIDGET = r"""
   function render() {
     const pending = messages.find(m => m.state === "pending");
     root.classList.toggle("busy", !!pending);
-    send.disabled = !!pending;
+    send.disabled = sending;
+    // While an answer runs, a new question waits its turn on the server.
+    send.textContent = pending ? "Queue" : "Send";
+    input.placeholder = pending ? "Ask another question… it's asked when this answer finishes" : "Ask anything about this PR… (Enter to send)";
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     log.innerHTML = messages.length ? messages.map(m => {
+      if (m.role === "user" && m.state === "queued") return `<div class="msg me queued">${esc(m.text)}<span class="queued-tag">Queued</span></div>`;
       if (m.role === "user") return `<div class="msg me">${esc(m.text)}</div>`;
       const who = esc(m.label || "") + (m.seconds ? ` · ${m.seconds}s` : "");
       const body = m.state === "pending" ? `<span class="thinking">Thinking… <span class="clock" data-at="${esc(m.at)}">${elapsed(m.at)}</span></span>`
@@ -469,8 +504,9 @@ CHAT_WIDGET = r"""
 
   async function ask() {
     const question = input.value.trim();
-    if (!question || send.disabled) return;
+    if (!question || sending) return;
     showError("");
+    sending = true;
     send.disabled = true;
     try {
       const reviewArea = document.getElementById("review-body");
@@ -480,6 +516,8 @@ CHAT_WIDGET = r"""
     } catch (error) {
       console.error(error);
       showError(error.message);
+    } finally {
+      sending = false;
       send.disabled = false;
     }
   }
@@ -554,10 +592,13 @@ CHAT_WIDGET = r"""
     const status = card.querySelector("header .post-status");
     const tags = [...card.querySelectorAll("header .pill, header .tag")].map(text).join(", ");
     const where = card.querySelector("a.path");
+    const thread = [...card.querySelectorAll(".gh-comment")].map(c =>
+      "- " + (text(c.querySelector(".gh-meta b")) === "you" ? "Me" : text(c.querySelector(".gh-meta b")) || "Someone") + ": " + text(c.querySelector(".gh-body")));
     const question = [
       'Go deeper on the finding "' + text(card.querySelector("h3")) + '"' + (tags ? " (" + tags + ")" : "") + ".",
       where ? "Where: " + text(where) : "",
       "Summary on the page: " + [...card.querySelectorAll(".field.plain li")].map(text).join(" "),
+      thread.length ? "The GitHub thread on it so far:\n" + thread.join("\n") + "\nWeigh these replies: if the author says it's intentional or explains why it can't happen, check that claim against the code and say whether it holds." : "",
       "Verify it against the code at the reviewed commit and on the base branch before explaining. Then, in plain words with short sections: how this part works today, what the PR changes, a step-by-step example of it going wrong, whether the finding is real and how serious, and the fix with code.",
     ].filter(Boolean).join("\n");
     window.prChat.ask(question).then(() => {
@@ -572,11 +613,10 @@ CHAT_WIDGET = r"""
   window.prChat = {
     blockAfter,
     markdown: text => (window.marked ? markdown(text) : null),
-    busy: () => send.disabled,
+    busy: () => messages.some(m => m.state === "pending"),
     messages: () => messages,
     async ask(question) {
       setOpen(true);
-      if (send.disabled) throw new Error("the chat is still answering another question");
       input.value = question;
       await ask();
     },
@@ -664,7 +704,8 @@ LEAN = r"""
   const OPEN_KEY = "lean-open:" + location.pathname;
   const opened = new Set(JSON.parse(sessionStorage.getItem(OPEN_KEY) || "[]"));
   const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  if (/^(127\.0\.0\.1|localhost)$/.test(location.hostname) && !document.querySelector(".back-to-inbox")) {
+  // The desktop app's tab bar has the inbox, so only a browser tab gets the back link.
+  if (/^(127\.0\.0\.1|localhost)$/.test(location.hostname) && !navigator.userAgent.includes("Electron") && !document.querySelector(".back-to-inbox")) {
     const back = document.createElement("a");
     back.className = "back-to-inbox";
     back.href = "/";
@@ -841,7 +882,7 @@ THREAD_REPLY = r"""
   .gh-body.md h1, .gh-body.md h2, .gh-body.md h3 { font-size: 14px; margin: 0 0 6px; text-transform: none; letter-spacing: 0; color: var(--fg, #e6e9ee); }
   .gh-body.md a { color: var(--accent, #6c9cf0); }
   .thread-reply { margin-top: 8px; display: grid; gap: 8px; }
-  .thread-reply textarea { width: 100%; box-sizing: border-box; min-height: 74px; resize: vertical; border-radius: 8px;
+  .thread-reply textarea { width: 100%; box-sizing: border-box; min-height: 160px; max-height: 60vh; field-sizing: content; resize: vertical; border-radius: 8px;
     border: 1px solid var(--line, #2c3330); background: var(--bg, #121514); color: var(--fg, #e4e8e5);
     font: 13.5px/1.5 -apple-system, "Segoe UI", sans-serif; padding: 9px 11px; }
   .thread-reply textarea:focus-visible { outline: 2px solid var(--accent, #6cc4ad); outline-offset: 1px; }
@@ -1095,7 +1136,6 @@ def parse(text):
     return kind, dict(FIELD_RE.findall(head)), body.strip()
 
 
-APPROVAL_LAG_SECONDS = 10 * 60
 
 
 class Buttons:
@@ -1165,7 +1205,9 @@ class Buttons:
             url = work(repo, number, fields, body)
         except WORKER_ERRORS as error:
             return page_db.ack(name, request_id, "failed", error=str(error).strip().splitlines()[-1][:300])
-        self.wrote_to_github()
+        # An approval leaves the cached list alone, so its row stays (marked approved) until the next GitHub update.
+        if not (work == self.review and fields.get("event") == "APPROVE"):
+            self.wrote_to_github()
         page_db.ack(name, request_id, "done", url=url)
         if work == self.post:
             self.sync_quietly(repo, number)
@@ -1193,13 +1235,20 @@ class Buttons:
         if result.returncode != 0:
             raise RuntimeError(result.stderr.strip() or "submit_review.py failed")
         if event == "APPROVE":
-            self.approved[f"{repo}#{number}"] = (commit, time.monotonic())
+            with self.lock:
+                self.approved[f"{repo}#{number}"] = {"commit": commit, "updated": False}
         return result.stdout.strip().splitlines()[-1]
 
-    def just_approved(self, key, head):
-        """Whether I approved this PR at this commit moments ago: GitHub's search lists it a little longer."""
-        commit, at = self.approved.get(key, (None, 0))
-        return commit == head and time.monotonic() - at < APPROVAL_LAG_SECONDS
+    def approved_since_update(self, key, head):
+        """Whether I approved this PR here at this commit since the last GitHub update, which hasn't seen it yet."""
+        with self.lock:
+            approved = self.approved.get(key)
+        return bool(approved) and approved["commit"] == head and not approved["updated"]
+
+    def github_updated(self):
+        with self.lock:
+            for approved in self.approved.values():
+                approved["updated"] = True
 
     def watch_asks(self):
         while True:

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<title>Settings · Review Inbox</title>
+<title>Settings</title>
 <style>
   :root {
     --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5f6b7a; --border: #e2e6eb;
@@ -100,7 +100,7 @@
 </head>
 <body>
 <main>
-  <header><a class="crumb" href="/">Review inbox</a><span class="crumb-sep">/</span><h1>Settings</h1><span id="status"></span></header>
+  <header><a class="crumb" id="back" href="/">Review inbox</a><span class="crumb-sep" id="back-sep">/</span><h1>Settings</h1><span id="status"></span></header>
 
   <div class="layout">
   <nav class="sidebar" aria-label="Settings sections">
@@ -190,6 +190,8 @@
   </div>
 </main>
 <script>
+// The desktop app's tabs already say where you are; a browser gets the way back.
+if (navigator.userAgent.includes("Electron")) ["back", "back-sep"].forEach(id => document.getElementById(id).remove());
 // One section at a time, picked by the URL hash, like GitHub's settings.
 function showSection() {
   const sections = [...document.querySelectorAll(".content > .section")];

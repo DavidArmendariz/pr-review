@@ -3,7 +3,9 @@
 A conversation lives in the page's own data (reviews/<name>.db.json, collection "chat"), so the page
 shows it through the same long poll as everything else. Each message is a doc keyed by a sortable id:
 {"role": "user"|"assistant", "text", "at", "reviewer", "label", "state": "done"|"pending"|"failed"}.
-Answers run one at a time per page, in a thread of the inbox, with the repo checkout as working dir.
+Answers run one at a time per page, in a thread of the inbox, with the repo checkout as working dir. A question
+asked while one is being answered waits as a user doc with "state": "queued" (and its reviewer and review
+text), and is asked when the answer before it finishes.
 """
 
 import html
@@ -119,13 +121,23 @@ class Chat:
         self.lock = threading.Lock()
 
     def recover(self):
-        """Marks answers that were running when the inbox stopped as failed, so the page doesn't wait forever."""
+        """Marks answers that were running when the inbox stopped as failed, so the page doesn't wait forever,
+        then asks the questions that were waiting behind them."""
         for name in page_names():
             for message in messages(name):
                 if message.get("state") == "pending":
                     page_db.set_doc(name, COLLECTION, message["id"], {
                         **{k: v for k, v in message.items() if k != "id"}, "state": "failed",
                         "text": "The inbox restarted before this answer finished. Ask again."})
+            self.ask_next(name)
+
+    def checkout_for(self, name):
+        repo, number = review_page.meta(name)
+        account = self.account_for(repo)
+        checkout = account.repos.get(repo) if account else None
+        if not checkout:
+            raise ChatError(f"no local checkout configured for {repo}")
+        return repo, number, account, checkout
 
     def ask(self, name, question, reviewer, review_text=""):
         question = question.strip()
@@ -133,29 +145,51 @@ class Chat:
             raise ChatError(f"a question must be 1 to {MAX_QUESTION} characters")
         if reviewer not in {choice["id"] for choice in reviewers.choices()["enabled"]}:
             raise ChatError("that reviewer isn't enabled in settings")
-        repo, number = review_page.meta(name)
-        account = self.account_for(repo)
-        checkout = account.repos.get(repo) if account else None
-        if not checkout:
-            raise ChatError(f"no local checkout configured for {repo}")
-        entry = review_index().get(f"{repo}#{number}", {})
-        commit = entry.get("commit") or "the PR head"
+        self.checkout_for(name)
+        with self.lock:
+            history = messages(name)
+            stamp = time.time_ns()
+            question_doc = {"role": "user", "text": question, "at": page_db.now()}
+            if any(m.get("state") in ("pending", "queued") for m in history):
+                page_db.set_doc(name, COLLECTION, f"{stamp}-1q", {**question_doc, "state": "queued",
+                                                                  "reviewer": reviewer, "review_text": review_text})
+                return
+            page_db.set_doc(name, COLLECTION, f"{stamp}-1q", question_doc)
+            self.start(name, stamp, history, question, reviewer, review_text)
+
+    def start(self, name, stamp, history, question, reviewer, review_text):
+        """Starts answering a question already in the conversation. Called with the lock held."""
+        repo, number, account, checkout = self.checkout_for(name)
+        commit = review_index().get(f"{repo}#{number}", {}).get("commit") or "the PR head"
+        answer_id = f"{stamp}-2a"
+        pending = {"role": "assistant", "text": "", "at": page_db.now(), "reviewer": reviewer,
+                   "label": reviewers.label_for(reviewer), "state": "pending"}
+        page_db.set_doc(name, COLLECTION, answer_id, pending)
+        prompt = prompt_for(repo, number, commit, review_page.source(name), history, question, review_text.strip())
+        threading.Thread(target=self.answer, args=(name, answer_id, pending, reviewer, prompt, checkout,
+                                                   self.env_for(account)), daemon=True).start()
+
+    def ask_next(self, name):
         with self.lock:
             history = messages(name)
             if any(m.get("state") == "pending" for m in history):
-                raise ChatError("still answering the last question")
-            stamp = time.time_ns()
-            now = page_db.now()
-            label = reviewers.label_for(reviewer)
-            page_db.set_doc(name, COLLECTION, f"{stamp}-1q", {"role": "user", "text": question, "at": now})
-            answer_id = f"{stamp}-2a"
-            pending = {"role": "assistant", "text": "", "at": now, "reviewer": reviewer, "label": label,
-                       "state": "pending"}
-            page_db.set_doc(name, COLLECTION, answer_id, pending)
-        prompt = prompt_for(repo, number, commit, review_page.source(name), history, question, review_text.strip())
-        env = self.env_for(account)
-        threading.Thread(target=self.answer, args=(name, answer_id, pending, reviewer, prompt, checkout, env),
-                         daemon=True).start()
+                return
+            queued = next((m for m in history if m.get("state") == "queued"), None)
+            if not queued:
+                return
+            page_db.set_doc(name, COLLECTION, queued["id"], {"role": "user", "text": queued["text"], "at": queued["at"]})
+            stamp = queued["id"].partition("-")[0]
+            earlier = [m for m in history if m["id"] < queued["id"]]
+            try:
+                self.start(name, stamp, earlier, queued["text"], queued["reviewer"], queued.get("review_text", ""))
+            except ChatError as error:
+                page_db.set_doc(name, COLLECTION, f"{stamp}-2a", {"role": "assistant", "text": str(error),
+                                                                 "at": page_db.now(), "state": "failed"})
+                failed = True
+            else:
+                failed = False
+        if failed:
+            self.ask_next(name)
 
     def answer(self, name, answer_id, pending, reviewer, prompt, checkout, env):
         started = time.monotonic()
@@ -167,9 +201,10 @@ class Chat:
             text, state = str(error), "failed"
         page_db.set_doc(name, COLLECTION, answer_id, {**pending, "text": text, "state": state,
                                                       "seconds": round(time.monotonic() - started)})
+        self.ask_next(name)
 
     def clear(self, name):
         with self.lock:
-            if any(m.get("state") == "pending" for m in messages(name)):
-                raise ChatError("wait for the answer before clearing")
+            if any(m.get("state") in ("pending", "queued") for m in messages(name)):
+                raise ChatError("wait for the answers before clearing")
             page_db.mutate(name, lambda collections: collections.pop(COLLECTION, None))

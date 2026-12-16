@@ -20,6 +20,7 @@ const WATCH_MS = 2 * 60 * 1000;
 const WATCH_RUNNING_MS = 30 * 1000;
 const SERVER_START_MS = 30 * 1000;
 const TAB_BAR_HEIGHT = 38;
+const TAB_PAGES = ['/past', '/settings', '/notifications'];
 
 let env = process.env;
 let server = null;
@@ -73,10 +74,10 @@ async function startServer() {
 }
 
 // One window: a tab bar on top and a tab per page. The inbox is the first tab and can't be closed; review
-// pages and run logs open in tabs beside it, and links to the inbox's own pages go back to its tab.
+// pages, run logs, Past reviews and Settings open in tabs beside it, and links to the inbox's own pages go back to its tab.
 function isTabPage(url) {
   const { pathname } = new URL(url);
-  return pathname.startsWith('/review/') || pathname.startsWith('/runs/');
+  return pathname.startsWith('/review/') || pathname.startsWith('/runs/') || TAB_PAGES.includes(pathname);
 }
 
 function openPage(url) {
@@ -186,6 +187,7 @@ function cycleTab(step) {
 
 function sendTabs() {
   if (!tabBar) return;
+  tabBar.webContents.send('bell', bellCount);
   tabBar.webContents.send('tabs', tabs.map(tab => {
     const url = tab.view.webContents.getURL();
     return {
@@ -199,6 +201,7 @@ function sendTabs() {
 ipcMain.on('tab-select', (event, id) => selectTab(id));
 ipcMain.on('tab-close', (event, id) => closeTab(id));
 ipcMain.on('tab-agents', () => showAgents());
+ipcMain.on('tab-open', (event, page) => { if (TAB_PAGES.includes(page)) showTab(`${ORIGIN}${page}`); });
 
 function hideOnClose(window) {
   window.on('close', event => {
@@ -277,8 +280,18 @@ function startWatcher() {
     if (!title.endsWith('Review Inbox')) return;
     const match = title.match(/^\((\d+)\)/);
     setBadge(match ? Number(match[1]) : 0);
+    refreshBell().catch(console.error);
   });
   watcherWindow.loadURL(ORIGIN);
+}
+
+// The tab bar's bell shows the inbox page's own unread-replies count, which it keeps on its root element.
+let bellCount = 0;
+async function refreshBell() {
+  const count = Number(await watcherWindow.webContents.executeJavaScript('document.documentElement.dataset.unread || 0')) || 0;
+  if (count === bellCount) return;
+  bellCount = count;
+  sendTabs();
 }
 
 function setBadge(count) {
@@ -296,7 +309,7 @@ function snapshot(body) {
   const mine = accounts.flatMap(a => a.mine);
   return {
     byKey: new Map(prs.concat(mine).map(pr => [pr.key, pr])),
-    waiting: new Set(prs.filter(p => !p.done && !p.isDraft && (p.reason === 'you' || p.reason === 'assigned')).map(p => p.key)),
+    waiting: new Set(prs.filter(p => !p.done && !p.isDraft && !p.youApproved && (p.reason === 'you' || p.reason === 'assigned')).map(p => p.key)),
     generating: new Set(prs.filter(p => p.generating).map(p => p.key)),
     replies: new Map(prs.concat(mine).flatMap(pr => (pr.replies || []).map(r => [r.url, { ...r, pr }]))),
     attention: new Set(mine.flatMap(pr => (pr.attention || []).map(item => `${pr.key}\u0000${item}`))),
@@ -343,6 +356,7 @@ async function watch() {
     const now = snapshot(body);
     if (previous) compare(previous, now);
     previous = now;
+    await refreshBell();
     runningPages = new Set([...now.generating].map(key => now.byKey.get(key).reviewUrl).filter(Boolean));
     sendTabs();
     if (now.generating.size) delay = WATCH_RUNNING_MS;

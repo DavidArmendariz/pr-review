@@ -21,6 +21,7 @@ see review_page.py.
 """
 
 import datetime
+import html
 import json
 import os
 import re
@@ -485,6 +486,11 @@ def pr_details(account, pr, done, reviews, generating):
     view = account.gh_json(["pr", "view", str(pr["number"]), "-R", repo, "--json", VIEW_FIELDS])
     latest = [r for r in view["latestReviews"] if not r["author"].get("login", "").endswith("[bot]")]
     entry = review_entry(reviews, key)
+    mine = next((r for r in latest if r["author"].get("login") == account.login), None)
+    # gh leaves latestReviews' commit empty, so the approved commit comes from the reviews API.
+    approved_at = (decisive_review(account, repo, pr["number"]) or {}).get("commit") if mine and mine["state"] == "APPROVED" else None
+    # Still asked for my review after approving an older commit means a new request, not an approval.
+    you_approved = bool(approved_at) and (approved_at == view["headRefOid"] or pr["reason"] == "approved")
     return {
         **pr,
         "repo": repo,
@@ -499,7 +505,9 @@ def pr_details(account, pr, done, reviews, generating):
         "ci": ci_status(view["statusCheckRollup"]),
         "approvals": sum(r["state"] == "APPROVED" for r in latest if r["author"].get("login") != account.login),
         "changesRequested": sum(r["state"] == "CHANGES_REQUESTED" for r in latest),
-        "youReviewed": any(r["author"].get("login") == account.login for r in latest),
+        "youReviewed": mine is not None,
+        "youApproved": you_approved,
+        "commitsSinceApproval": commits_since(account, repo, approved_at, view["headRefOid"]) if you_approved else 0,
         "otherReviewers": other_reviewers(account, view, ()),
         "approvedBy": [r["author"]["login"] for r in latest if r["state"] == "APPROVED" and r["author"].get("login") != account.login],
         "changesRequestedBy": [r["author"]["login"] for r in latest if r["state"] == "CHANGES_REQUESTED" and r["author"].get("login") != account.login],
@@ -516,9 +524,9 @@ def pr_details(account, pr, done, reviews, generating):
 
 
 def list_reviewing(account, done, reviews, generating):
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        direct, requested, assigned = pool.map(
-            account.search, ["user-review-requested:@me", "review-requested:@me", "assignee:@me"]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        direct, requested, assigned, reviewed = pool.map(
+            account.search, ["user-review-requested:@me", "review-requested:@me", "assignee:@me", "reviewed-by:@me"]
         )
     keyed = lambda prs: {(p["repository"]["nameWithOwner"], p["number"]): p for p in prs}
     direct, requested, assigned = keyed(direct), keyed(requested), keyed(assigned)
@@ -534,9 +542,39 @@ def list_reviewing(account, done, reviews, generating):
         for pr in pool.map(lambda k: followed_pr(account, k), followed_keys):
             if pr:
                 merged[(pr["repository"]["nameWithOwner"], pr["number"])] = pr
+    # PRs I approved stay beside a stack-mate that still waits on me; only one from the same repo and author can be.
+    owners = {(repo, pr["author"]["login"]) for (repo, _), pr in merged.items()}
+    for key, pr in keyed(reviewed).items():
+        if key not in merged and (key[0], pr["author"]["login"]) in owners:
+            merged[key] = {**pr, "reason": "approved"}
     with ThreadPoolExecutor(max_workers=8) as pool:
         prs = list(pool.map(lambda pr: pr_details(account, pr, done, reviews, generating), merged.values()))
-    return group_stacks(sorted((p for p in prs if not BUTTONS.just_approved(p["key"], p["sha"])), key=lambda p: p["createdAt"]))
+    return keep_approved_in_stacks(prs)
+
+
+def keep_approved_in_stacks(prs):
+    """Drops PRs I approved, except beside a PR in the same stack that still waits on me, or until the next
+    GitHub update when I approved here."""
+    for pr in prs:
+        just_approved = BUTTONS.approved_since_update(pr["key"], pr["sha"])
+        pr["youApproved"] = pr["youApproved"] or just_approved
+        pr["keep"] = not pr["youApproved"] or just_approved
+    prs = [p for p in prs if p["youApproved"] or p["reason"] != "approved"]
+    grouped = group_stacks(sorted(prs, key=lambda p: p["createdAt"]))
+    stacks = {}
+    for pr in grouped:
+        if "stack" in pr:
+            stacks.setdefault(pr["stack"]["id"], []).append(pr)
+    for members in stacks.values():
+        waiting = [m for m in members if not m["youApproved"]]
+        for member in members if waiting else []:
+            member["keep"] = True
+            if member["reason"] == "approved":
+                member["reason"] = waiting[0]["reason"]
+    kept = [p for p in grouped if p.pop("keep")]
+    for pr in kept:
+        pr.pop("stack", None)
+    return group_stacks(kept)
 
 
 def unresolved_threads(account, repo, number):
@@ -838,8 +876,52 @@ def account_view(account, done, reviews, generating):
         return {"name": account.name, "login": account.login, "prs": [], "mine": [], "error": str(error)}
 
 
+PAGE_TITLE_RE = re.compile(r"<h1[^>]*>(.*?)</h1>", re.S | re.I)
+VERDICT_RE = re.compile(r'class="verdict([^"]*)"[^>]*>\s*<strong>(.*?)</strong>', re.S)
+
+
+def verdict_kind(classes, text):
+    if text.lower().startswith("blocking") or (" blocking" in text.lower() and not text.lower().startswith("mergeable")):
+        return "blocking"
+    if "ok" in classes.split() or text.rstrip(".").lower() == "mergeable":
+        return "ok"
+    return "nits" if text.lower().startswith("mergeable") else ""
+
+
+def past_reviews():
+    """Every review page except the PRs in the inbox now, newest first, for the Past reviews page."""
+    current = {pr["key"] for view in inbox()["accounts"] for pr in view["prs"] + view["mine"]}
+    index = read_json(REVIEWS_INDEX)
+    found = []
+    for path in review_config.REVIEWS_DIR.glob("*.html"):
+        name = path.name[:-len(".html")]
+        if name.endswith(".scene"):
+            continue
+        try:
+            repo, number = review_page.meta(name)
+        except review_page.UnknownPageError:
+            continue
+        key = f"{repo}#{number}"
+        if key in current:
+            continue
+        text = path.read_text()
+        heading = PAGE_TITLE_RE.search(text)
+        title = html.unescape(re.sub(r"<[^>]+>", "", heading.group(1))).strip() if heading else f"PR {number}"
+        verdict = VERDICT_RE.search(text)
+        verdict_text = html.unescape(re.sub(r"<[^>]+>", "", verdict.group(2))).strip() if verdict else ""
+        reviewer = index.get(key, {}).get("reviewer")
+        found.append({
+            "url": f"/review/{name}", "repo": repo, "number": number, "title": title,
+            "verdict": verdict_kind(verdict.group(1), verdict_text) if verdict else "", "verdictText": verdict_text,
+            "reviewer": reviewers.label_for(reviewer) if reviewer else "",
+            "at": datetime.datetime.fromtimestamp(path.stat().st_mtime, datetime.timezone.utc).isoformat(timespec="seconds"),
+        })
+    return sorted(found, key=lambda r: r["at"], reverse=True)
+
+
 def inbox(fresh=False):
     if fresh:
+        BUTTONS.github_updated()
         with GH_CACHE_LOCK:
             GH_CACHE.clear()
     with DONE_LOCK:
@@ -891,6 +973,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, (HERE / "favicon.svg").read_bytes(), "image/svg+xml")
         if path == "/notifications":
             return self.send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
+        if path == "/past":
+            return self.send(200, (HERE / "past.html").read_bytes(), "text/html; charset=utf-8")
+        if path == "/api/past":
+            return self.send(200, {"reviews": past_reviews()})
         if path == "/settings":
             return self.send(200, (HERE / "settings.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/api/settings":

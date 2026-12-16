@@ -174,7 +174,11 @@ hand first) and stops it on quit. Closing a window keeps the app running in the 
 - Tabs: one window with a tab bar. The inbox is the first tab and stays; Review page and run logs open
   in tabs beside it (an open one is reused), and links back to the inbox switch to its tab. A dot marks a
   tab whose review is running. ⌘W closes a tab, ⌘⇧] / ⌘⇧[ or ⌃Tab switch, ⌘1–⌘9 jump; middle-click closes.
-- Hotkeys: ⌘⌥R shows or hides the window, ⌘⌥A opens Agents (also the tab bar's Agents button).
+  The icons on the right open Notifications (with the unread-replies count), Past reviews and Settings as
+  tabs, and Agents in its own window.
+- Past reviews (`/past`): every review page whose PR has left the inbox, grouped by date, with search
+  (⌘F) and a verdict filter; ↑↓ and ↵ open one.
+- Hotkeys: ⌘⌥R shows or hides the window, ⌘⌥A opens Agents.
 - Agents: a tiled live terminal for every running review and explainer. Claude runs open with
   `claude attach` and take input; Grok and Codex runs follow their log. New runs open on their own,
   and New shell opens a login shell.
