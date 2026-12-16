@@ -171,8 +171,10 @@ hand first) and stops it on quit. Closing a window keeps the app running in the 
 - Menu bar and dock badge: the inbox's own count (waiting on you plus unread replies).
 - Notifications for a new review request, a finished review, a new reply, and something new needing you
   on your own PR. Clicking one opens the matching page. GitHub data is re-fetched every 10 minutes.
-- Hotkeys: ⌘⌥R shows or hides the inbox, ⌘⌥A opens Agents. The Agents button in the inbox header and
-  in a review page's tools opens it too.
+- Tabs: one window with a tab bar. The inbox is the first tab and stays; Review page and run logs open
+  in tabs beside it (an open one is reused), and links back to the inbox switch to its tab. A dot marks a
+  tab whose review is running. ⌘W closes a tab, ⌘⇧] / ⌘⇧[ or ⌃Tab switch, ⌘1–⌘9 jump; middle-click closes.
+- Hotkeys: ⌘⌥R shows or hides the window, ⌘⌥A opens Agents (also the tab bar's Agents button).
 - Agents: a tiled live terminal for every running review and explainer. Claude runs open with
   `claude attach` and take input; Grok and Codex runs follow their log. New runs open on their own,
   and New shell opens a login shell.

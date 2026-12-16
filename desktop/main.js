@@ -1,6 +1,6 @@
 // The review inbox as a desktop app: it runs server.py, shows the inbox, and adds what a browser tab can't:
 // a tray and dock badge, native notifications, a global hotkey, opening at login, and live agent terminals.
-const { app, BrowserWindow, Tray, Menu, Notification, globalShortcut, ipcMain, shell, dialog, nativeImage } = require('electron');
+const { app, BaseWindow, BrowserWindow, WebContentsView, Tray, Menu, Notification, globalShortcut, ipcMain, shell, dialog, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -12,8 +12,6 @@ const ROOT = app.isPackaged
   : path.resolve(__dirname, '..');
 const PORT = process.env.PR_REVIEW_PORT || '8765';
 const ORIGIN = `http://127.0.0.1:${PORT}`;
-// Pages link here to open the Agents window; the server has no such page.
-const AGENTS_URL = `${ORIGIN}/agents`;
 const INBOX_HOTKEY = 'CommandOrControl+Alt+R';
 const AGENTS_HOTKEY = 'CommandOrControl+Alt+A';
 // The server caches GitHub answers for 30 minutes; a fresh fetch this often keeps new requests and replies timely.
@@ -21,11 +19,18 @@ const FRESH_MS = 10 * 60 * 1000;
 const WATCH_MS = 2 * 60 * 1000;
 const WATCH_RUNNING_MS = 30 * 1000;
 const SERVER_START_MS = 30 * 1000;
+const TAB_BAR_HEIGHT = 38;
 
 let env = process.env;
 let server = null;
 let quitting = false;
-let inboxWindow = null;
+let mainWindow = null;
+let tabBar = null;
+const tabs = [];
+let activeTabId = null;
+let nextTabId = 1;
+// Review pages with a run going, from the latest look at the inbox, for the tab bar's running dot.
+let runningPages = new Set();
 let agentsWindow = null;
 let watcherWindow = null;
 let tray = null;
@@ -67,27 +72,133 @@ async function startServer() {
   }
 }
 
-function keepLinksOutside(window) {
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url === AGENTS_URL) {
-      showAgents();
-    } else if (url.startsWith(ORIGIN)) {
-      window.loadURL(url);
-    } else {
-      shell.openExternal(url);
-    }
+// One window: a tab bar on top and a tab per page. The inbox is the first tab and can't be closed; review
+// pages and run logs open in tabs beside it, and links to the inbox's own pages go back to its tab.
+function isTabPage(url) {
+  const { pathname } = new URL(url);
+  return pathname.startsWith('/review/') || pathname.startsWith('/runs/');
+}
+
+function openPage(url) {
+  if (!url.startsWith(ORIGIN)) return shell.openExternal(url);
+  if (isTabPage(url)) return showTab(url);
+  showInbox(url);
+}
+
+function keepLinksOutside(tab) {
+  const contents = tab.view.webContents;
+  contents.setWindowOpenHandler(({ url }) => {
+    openPage(url);
     return { action: 'deny' };
   });
-  window.webContents.on('will-navigate', (event, url) => {
-    if (url === AGENTS_URL) {
-      event.preventDefault();
-      showAgents();
-    } else if (!url.startsWith(ORIGIN)) {
-      event.preventDefault();
-      shell.openExternal(url);
-    }
+  contents.on('will-navigate', (event, url) => {
+    if (url.startsWith(ORIGIN) && tab.pinned !== isTabPage(url)) return;
+    event.preventDefault();
+    openPage(url);
   });
 }
+
+function createMainWindow() {
+  mainWindow = new BaseWindow({
+    width: 1280, height: 900, title: 'PR Review', backgroundColor: '#111418',
+    titleBarStyle: 'hidden', trafficLightPosition: { x: 14, y: 13 },
+  });
+  tabBar = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'tabs-preload.js') } });
+  tabBar.setBackgroundColor('#0d1014');
+  tabBar.webContents.on('did-finish-load', sendTabs);
+  tabBar.webContents.loadFile(path.join(__dirname, 'tabbar.html'));
+  mainWindow.contentView.addChildView(tabBar);
+  mainWindow.on('resize', layout);
+  mainWindow.on('enter-full-screen', () => tabBar.webContents.send('fullscreen', true));
+  mainWindow.on('leave-full-screen', () => tabBar.webContents.send('fullscreen', false));
+  hideOnClose(mainWindow);
+  addTab(ORIGIN, true);
+}
+
+function addTab(url, pinned) {
+  const view = new WebContentsView();
+  view.setBackgroundColor('#111418');
+  const tab = { id: nextTabId++, view, pinned, title: '' };
+  keepLinksOutside(tab);
+  view.webContents.on('page-title-updated', (event, title) => {
+    tab.title = title;
+    if (tab.id === activeTabId) mainWindow.setTitle(tabLabel(tab));
+    sendTabs();
+  });
+  view.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !input.control || input.key !== 'Tab') return;
+    event.preventDefault();
+    cycleTab(input.shift ? -1 : 1);
+  });
+  mainWindow.contentView.addChildView(view);
+  tabs.push(tab);
+  view.webContents.loadURL(url);
+  selectTab(tab.id);
+  return tab;
+}
+
+function tabLabel(tab) {
+  if (tab.pinned) return 'Inbox';
+  return tab.title || new URL(tab.view.webContents.getURL() || ORIGIN).pathname.split('/').pop() || 'Loading…';
+}
+
+function activeTab() {
+  return tabs.find(tab => tab.id === activeTabId);
+}
+
+function layout() {
+  const [width, height] = mainWindow.getContentSize();
+  tabBar.setBounds({ x: 0, y: 0, width, height: TAB_BAR_HEIGHT });
+  for (const tab of tabs) {
+    tab.view.setBounds({ x: 0, y: TAB_BAR_HEIGHT, width, height: height - TAB_BAR_HEIGHT });
+    tab.view.setVisible(tab.id === activeTabId);
+  }
+}
+
+function selectTab(id) {
+  const tab = tabs.find(t => t.id === id);
+  if (!tab) return;
+  activeTabId = id;
+  layout();
+  tab.view.webContents.focus();
+  mainWindow.setTitle(tabLabel(tab));
+  sendTabs();
+}
+
+function closeTab(id) {
+  const index = tabs.findIndex(t => t.id === id);
+  const tab = tabs[index];
+  if (!tab || tab.pinned) return;
+  tabs.splice(index, 1);
+  mainWindow.contentView.removeChildView(tab.view);
+  tab.view.webContents.close();
+  if (id === activeTabId) {
+    selectTab(tabs[Math.min(index, tabs.length - 1)].id);
+  } else {
+    sendTabs();
+  }
+}
+
+function cycleTab(step) {
+  const index = tabs.findIndex(t => t.id === activeTabId);
+  selectTab(tabs[(index + step + tabs.length) % tabs.length].id);
+}
+
+function sendTabs() {
+  if (!tabBar) return;
+  tabBar.webContents.send('tabs', tabs.map(tab => {
+    const url = tab.view.webContents.getURL();
+    return {
+      id: tab.id, pinned: tab.pinned, active: tab.id === activeTabId,
+      label: tabLabel(tab), title: tab.title,
+      running: !!url && runningPages.has(new URL(url).pathname),
+    };
+  }));
+}
+
+ipcMain.on('tab-select', (event, id) => selectTab(id));
+ipcMain.on('tab-close', (event, id) => closeTab(id));
+ipcMain.on('tab-agents', () => showAgents());
 
 function hideOnClose(window) {
   window.on('close', event => {
@@ -97,25 +208,52 @@ function hideOnClose(window) {
   });
 }
 
-function showInbox(url) {
-  if (!inboxWindow) {
-    inboxWindow = new BrowserWindow({ width: 1280, height: 900, title: 'PR Review', backgroundColor: '#111418' });
-    keepLinksOutside(inboxWindow);
-    hideOnClose(inboxWindow);
-    inboxWindow.loadURL(url || ORIGIN);
-  } else if (url) {
-    inboxWindow.loadURL(url);
-  }
-  inboxWindow.show();
-  inboxWindow.focus();
+function showWindow() {
+  if (!mainWindow) createMainWindow();
+  mainWindow.show();
+  mainWindow.focus();
+  activeTab().view.webContents.focus();
 }
 
-function toggleInbox() {
-  if (inboxWindow && inboxWindow.isVisible() && inboxWindow.isFocused()) {
-    inboxWindow.hide();
+function showInbox(url) {
+  if (!mainWindow) createMainWindow();
+  if (url) tabs[0].view.webContents.loadURL(url);
+  selectTab(tabs[0].id);
+  showWindow();
+}
+
+function showTab(url) {
+  if (!mainWindow) createMainWindow();
+  const page = url.split('#')[0];
+  const open = tabs.find(tab => !tab.pinned && tab.view.webContents.getURL().split('#')[0] === page);
+  if (open) {
+    selectTab(open.id);
   } else {
-    showInbox();
+    addTab(url, false);
   }
+  showWindow();
+}
+
+function toggleWindow() {
+  if (mainWindow && mainWindow.isVisible() && mainWindow.isFocused()) {
+    mainWindow.hide();
+  } else {
+    showWindow();
+  }
+}
+
+// Menu commands act on the page in front: the active tab, or the agents window.
+function focusedContents() {
+  if (mainWindow && BaseWindow.getFocusedWindow() === mainWindow) return activeTab().view.webContents;
+  return BrowserWindow.getFocusedWindow()?.webContents;
+}
+
+function closeFocused() {
+  if (mainWindow && BaseWindow.getFocusedWindow() === mainWindow) {
+    const tab = activeTab();
+    return tab.pinned ? mainWindow.hide() : closeTab(tab.id);
+  }
+  BrowserWindow.getFocusedWindow()?.close();
 }
 
 function showAgents() {
@@ -167,7 +305,7 @@ function snapshot(body) {
 
 function notify(title, body, url) {
   const notification = new Notification({ title, body });
-  notification.on('click', () => showInbox(url));
+  notification.on('click', () => openPage(url));
   notification.show();
 }
 
@@ -205,12 +343,19 @@ async function watch() {
     const now = snapshot(body);
     if (previous) compare(previous, now);
     previous = now;
+    runningPages = new Set([...now.generating].map(key => now.byKey.get(key).reviewUrl).filter(Boolean));
+    sendTabs();
     if (now.generating.size) delay = WATCH_RUNNING_MS;
     if (fresh && watcherWindow) watcherWindow.reload();
   } catch (error) {
     console.error(error);
   }
   setTimeout(watch, delay);
+}
+
+function zoom(step) {
+  const contents = focusedContents();
+  if (contents) contents.setZoomLevel(contents.getZoomLevel() + step);
 }
 
 function buildMenus() {
@@ -227,8 +372,27 @@ function buildMenus() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: app.name, submenu: [{ role: 'about' }, { type: 'separator' }, items[3], { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { type: 'separator' }, items[5]] },
     { role: 'editMenu' },
-    { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' }] },
-    { label: 'Window', submenu: [items[0], items[1], { type: 'separator' }, { role: 'minimize' }, { role: 'close' }] },
+    { label: 'View', submenu: [
+      { label: 'Reload', accelerator: 'CommandOrControl+R', click: () => focusedContents()?.reload() },
+      { label: 'Toggle Developer Tools', accelerator: 'Alt+CommandOrControl+I', click: () => focusedContents()?.toggleDevTools() },
+      { type: 'separator' },
+      { label: 'Actual Size', accelerator: 'CommandOrControl+0', click: () => focusedContents()?.setZoomLevel(0) },
+      { label: 'Zoom In', accelerator: 'CommandOrControl+Plus', click: () => zoom(0.5) },
+      { label: 'Zoom Out', accelerator: 'CommandOrControl+-', click: () => zoom(-0.5) },
+      { type: 'separator' },
+      { role: 'togglefullscreen' },
+    ] },
+    { label: 'Tab', submenu: [
+      { label: 'Close Tab', accelerator: 'CommandOrControl+W', click: closeFocused },
+      { label: 'Next Tab', accelerator: 'CommandOrControl+Shift+]', click: () => cycleTab(1) },
+      { label: 'Previous Tab', accelerator: 'CommandOrControl+Shift+[', click: () => cycleTab(-1) },
+      { type: 'separator' },
+      ...Array.from({ length: 9 }, (_, i) => ({
+        label: i === 8 ? 'Last Tab' : `Tab ${i + 1}`, accelerator: `CommandOrControl+${i + 1}`,
+        click: () => { const tab = i === 8 ? tabs[tabs.length - 1] : tabs[i]; if (tab) selectTab(tab.id); },
+      })),
+    ] },
+    { label: 'Window', submenu: [items[0], items[1], { type: 'separator' }, { role: 'minimize' }] },
   ]));
 }
 
@@ -275,12 +439,12 @@ app.on('before-quit', () => {
   if (server && server.exitCode === null) server.kill('SIGTERM');
 });
 app.on('will-quit', () => globalShortcut.unregisterAll());
-app.on('activate', () => showInbox());
+app.on('activate', () => showWindow());
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => showInbox());
+  app.on('second-instance', () => showWindow());
   app.whenReady().then(async () => {
     try {
       if (app.isPackaged) env = { ...process.env, ...loginShellEnv() };
@@ -294,10 +458,10 @@ if (!app.requestSingleInstanceLock()) {
     tray.setTitle('PR');
     tray.setToolTip('PR Review');
     buildMenus();
-    globalShortcut.register(INBOX_HOTKEY, toggleInbox);
+    globalShortcut.register(INBOX_HOTKEY, toggleWindow);
     globalShortcut.register(AGENTS_HOTKEY, showAgents);
     startWatcher();
-    showInbox();
+    showWindow();
     watch();
   });
 }

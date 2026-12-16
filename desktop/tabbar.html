@@ -1,0 +1,79 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<style>
+  :root { --bg: #0d1014; --tab: #161a20; --active: #111418; --text: #e6e9ee; --muted: #8a96a6; --border: #262c35; --accent: #6c9cf0; --run: #e0a84a; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font: 12.5px -apple-system, "Segoe UI", sans-serif; user-select: none; -webkit-user-select: none; }
+  body { display: flex; align-items: flex-end; gap: 4px; padding: 0 8px 0 84px; box-sizing: border-box;
+    -webkit-app-region: drag; border-bottom: 1px solid var(--border); }
+  body.fullscreen { padding-left: 8px; }
+  #tabs { display: flex; align-items: flex-end; gap: 4px; flex: 1; min-width: 0; height: 100%; }
+  .tab { -webkit-app-region: no-drag; display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 8px 0 11px;
+    flex: 0 1 220px; min-width: 64px; box-sizing: border-box; border-radius: 8px 8px 0 0; background: var(--tab);
+    border: 1px solid var(--border); border-bottom: none; color: var(--muted); cursor: default; position: relative; top: 1px; }
+  .tab:hover { color: var(--text); }
+  .tab.active { background: var(--active); color: var(--text); }
+  .tab.active::before { content: ""; position: absolute; left: 10px; right: 10px; top: -1px; height: 2px; border-radius: 2px; background: var(--accent); }
+  .tab.pinned { flex: 0 0 auto; min-width: 0; padding-right: 11px; }
+  .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pinned .label { flex: none; }
+  .count { background: var(--accent); color: #0d1014; font-weight: 700; font-size: 10.5px; border-radius: 9px; padding: 0 6px; line-height: 16px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--run); flex: none; animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .close { flex: none; width: 18px; height: 18px; border: none; border-radius: 5px; background: none; color: var(--muted);
+    font-size: 14px; line-height: 18px; padding: 0; cursor: pointer; visibility: hidden; }
+  .tab:hover .close, .tab.active .close { visibility: visible; }
+  .close:hover { background: #2a313b; color: var(--text); }
+  #agents { -webkit-app-region: no-drag; align-self: center; font: 500 12px -apple-system, sans-serif; color: var(--muted);
+    background: none; border: 1px solid var(--border); border-radius: 7px; padding: 3px 10px; cursor: pointer; }
+  #agents:hover { color: var(--accent); border-color: var(--accent); }
+  svg { flex: none; }
+</style>
+</head>
+<body>
+<div id="tabs"></div>
+<button id="agents" title="Live terminals for running reviews (⌘⌥A)">Agents</button>
+<script>
+  const list = document.getElementById("tabs");
+  const INBOX_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>';
+
+  function render(tabs) {
+    list.replaceChildren(...tabs.map(tab => {
+      const el = document.createElement("div");
+      el.className = "tab" + (tab.active ? " active" : "") + (tab.pinned ? " pinned" : "");
+      el.title = tab.title || tab.label;
+      el.dataset.id = tab.id;
+      if (tab.pinned) el.insertAdjacentHTML("beforeend", INBOX_ICON);
+      if (tab.running) el.insertAdjacentHTML("beforeend", '<span class="dot" title="A review is running"></span>');
+      const label = document.createElement("span");
+      label.className = "label";
+      label.textContent = tab.label;
+      el.append(label);
+      const count = tab.pinned && (tab.title || "").match(/^\((\d+)\)/);
+      if (count) el.insertAdjacentHTML("beforeend", `<span class="count">${count[1]}</span>`);
+      if (!tab.pinned) el.insertAdjacentHTML("beforeend", '<button class="close" title="Close tab (⌘W)">×</button>');
+      return el;
+    }));
+  }
+
+  list.addEventListener("mousedown", event => {
+    const tab = event.target.closest(".tab");
+    if (tab && event.button === 0 && !event.target.closest(".close")) window.tabs.select(Number(tab.dataset.id));
+  });
+  list.addEventListener("click", event => {
+    const tab = event.target.closest(".tab");
+    if (tab && event.target.closest(".close")) window.tabs.close(Number(tab.dataset.id));
+  });
+  list.addEventListener("auxclick", event => {
+    const tab = event.target.closest(".tab");
+    if (tab && event.button === 1) window.tabs.close(Number(tab.dataset.id));
+  });
+  document.getElementById("agents").addEventListener("click", () => window.tabs.agents());
+  window.tabs.onTabs(render);
+  window.tabs.onFullscreen(on => document.body.classList.toggle("fullscreen", on));
+</script>
+</body>
+</html>

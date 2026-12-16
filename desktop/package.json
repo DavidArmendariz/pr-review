@@ -30,6 +30,8 @@
       "agents-preload.js",
       "agents.html",
       "agents.js",
+      "tabbar.html",
+      "tabs-preload.js",
       "node_modules/**/*"
     ],
     "extraResources": [
