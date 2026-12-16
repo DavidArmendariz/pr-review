@@ -27,6 +27,7 @@ import post_comment  # noqa: E402
 import review_config  # noqa: E402
 
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+APPROVED_FILE = HERE / "state" / "approved.json"
 REVIEW_BLOCK_RE = re.compile(r"const REVIEW = \{(.*?)\};", re.S)
 FIELD_RE = re.compile(r"^(\w+): (.*)$", re.M)
 EVENTS = ("APPROVE", "REQUEST_CHANGES", "COMMENT")
@@ -1180,7 +1181,8 @@ class Buttons:
         self.session_running = session_running
         self.wrote_to_github = wrote_to_github
         self.asks = set()
-        self.approved = {}
+        # Approvals made here that GitHub's list hasn't caught up with yet (key -> commit), kept across restarts.
+        self.approved = json.loads(APPROVED_FILE.read_text()) if APPROVED_FILE.exists() else {}
         self.sessions = {}
         self.synced = {}
         self.lock = threading.Lock()
@@ -1269,19 +1271,25 @@ class Buttons:
             raise RuntimeError(result.stderr.strip() or "submit_review.py failed")
         if event == "APPROVE":
             with self.lock:
-                self.approved[f"{repo}#{number}"] = {"commit": commit, "updated": False}
+                self.approved[f"{repo}#{number}"] = commit
+                self.save_approved()
         return result.stdout.strip().splitlines()[-1]
 
     def approved_since_update(self, key, head):
         """Whether I approved this PR here at this commit since the last GitHub update, which hasn't seen it yet."""
         with self.lock:
-            approved = self.approved.get(key)
-        return bool(approved) and approved["commit"] == head and not approved["updated"]
+            return self.approved.get(key) == head
 
     def github_updated(self):
         with self.lock:
-            for approved in self.approved.values():
-                approved["updated"] = True
+            if self.approved:
+                self.approved = {}
+                self.save_approved()
+
+    def save_approved(self):
+        temp = APPROVED_FILE.with_suffix(".tmp")
+        temp.write_text(json.dumps(self.approved))
+        temp.replace(APPROVED_FILE)
 
     def watch_asks(self):
         while True:

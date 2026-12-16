@@ -554,11 +554,11 @@ def list_reviewing(account, done, reviews, generating):
 
 def keep_approved_in_stacks(prs):
     """Drops PRs I approved, except beside a PR in the same stack that still waits on me, or until the next
-    GitHub update when I approved here."""
+    GitHub update when I approved here (the whole stack stays with it, so it leaves together)."""
     for pr in prs:
-        just_approved = BUTTONS.approved_since_update(pr["key"], pr["sha"])
-        pr["youApproved"] = pr["youApproved"] or just_approved
-        pr["keep"] = not pr["youApproved"] or just_approved
+        pr["justApproved"] = BUTTONS.approved_since_update(pr["key"], pr["sha"])
+        pr["youApproved"] = pr["youApproved"] or pr["justApproved"]
+        pr["keep"] = not pr["youApproved"] or pr["justApproved"]
     prs = [p for p in prs if p["youApproved"] or p["reason"] != "approved"]
     grouped = group_stacks(sorted(prs, key=lambda p: p["createdAt"]))
     stacks = {}
@@ -566,12 +566,14 @@ def keep_approved_in_stacks(prs):
         if "stack" in pr:
             stacks.setdefault(pr["stack"]["id"], []).append(pr)
     for members in stacks.values():
-        waiting = [m for m in members if not m["youApproved"]]
-        for member in members if waiting else []:
+        anchors = [m for m in members if not m["youApproved"]] or [m for m in members if m["justApproved"]]
+        for member in members if anchors else []:
             member["keep"] = True
             if member["reason"] == "approved":
-                member["reason"] = waiting[0]["reason"]
+                member["reason"] = anchors[0]["reason"]
     kept = [p for p in grouped if p.pop("keep")]
+    for pr in grouped:
+        pr.pop("justApproved")
     for pr in kept:
         pr.pop("stack", None)
     return group_stacks(kept)

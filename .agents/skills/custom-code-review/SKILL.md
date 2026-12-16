@@ -402,7 +402,7 @@ first sentence must stand alone.
    number, styled by outcome (blocking / mergeable with nits / mergeable). Right under it,
    the **review box** (step 7): a textarea prefilled with a review summary that matches
    the verdict, and Request changes / Comment / Approve buttons. Put the button that
-   matches the verdict first and make it primary.
+   matches the verdict first and make it primary. "Approve, no comment" always sits right after Approve.
 8. **Footer:** head sha reviewed, the reviewer label and level ("Reviewed by Grok ·
    Gemini 4 Neon High, medium"), date. Note that nothing goes to GitHub unless I press Post to PR.
 
@@ -512,6 +512,7 @@ inbox answers `done` (see "Page requests"). The `.post*` CSS is in the same file
     <button type="button" data-event="REQUEST_CHANGES" class="primary">Request changes</button>
     <button type="button" data-event="COMMENT">Comment</button>
     <button type="button" data-event="APPROVE">Approve</button>
+    <button type="button" data-event="APPROVE" data-bare title="Approve on GitHub with no review text">Approve, no comment</button>
     <span class="post-status" role="status"></span>
   </div>
   <div class="confirm" hidden>
