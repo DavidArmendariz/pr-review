@@ -565,6 +565,7 @@ The other notes are minor cleanups.</textarea>
       <button type="button" data-event="REQUEST_CHANGES" class="primary">Request changes</button>
       <button type="button" data-event="COMMENT">Comment</button>
       <button type="button" data-event="APPROVE">Approve</button>
+      <button type="button" data-event="APPROVE" data-bare title="Approve on GitHub with no review text">Approve, no comment</button>
       <span class="post-status" role="status"></span>
     </div>
     <div class="confirm" hidden>
@@ -1002,8 +1003,8 @@ const Acks = (function () {
     });
   }
 
-  async function send(event) {
-    const body = box.querySelector("textarea").value.trim();
+  async function send(event, bare = false) {
+    const body = bare ? "" : box.querySelector("textarea").value.trim();
     if (event !== "APPROVE" && !body) { setStatus("GitHub needs a summary for this review. Write one first.", "err"); return; }
     setDisabled(true);
     setStatus("Queuing…");
@@ -1019,14 +1020,16 @@ const Acks = (function () {
 
   buttons.forEach(btn => btn.addEventListener("click", () => {
     const event = btn.dataset.event;
+    const bare = btn.hasAttribute("data-bare");
     if (event === "APPROVE" && box.dataset.blocking === "true") {
+      confirmEl.dataset.bare = bare ? "1" : "";
       confirmEl.hidden = false;
       confirmEl.querySelector('[data-confirm="yes"]').focus();
       return;
     }
-    send(event);
+    send(event, bare);
   }));
-  confirmEl.querySelector('[data-confirm="yes"]').addEventListener("click", () => { confirmEl.hidden = true; send("APPROVE"); });
+  confirmEl.querySelector('[data-confirm="yes"]').addEventListener("click", () => { confirmEl.hidden = true; send("APPROVE", confirmEl.dataset.bare === "1"); });
   confirmEl.querySelector('[data-confirm="no"]').addEventListener("click", () => { confirmEl.hidden = true; setStatus(""); });
 
   setDisabled(true);

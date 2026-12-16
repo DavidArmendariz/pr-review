@@ -308,7 +308,8 @@ TOOLS = r"""
 
   function watchApproval() {
     const reviewBox = document.querySelector(".review-box");
-    const approve = reviewBox && reviewBox.querySelector('[data-event="APPROVE"]');
+    const approve = reviewBox && reviewBox.querySelector('[data-event="APPROVE"]:not([data-bare])');
+    const bareApprove = reviewBox && reviewBox.querySelector('[data-event="APPROVE"][data-bare]');
     if (!approve) return;
     const note = document.createElement("div");
     note.className = "approved-note";
@@ -332,6 +333,7 @@ TOOLS = r"""
       hideEcho();
       approve.textContent = approved ? "Approved ✓" : "Approve";
       approve.style.opacity = approved ? ".6" : "";
+      if (bareApprove) bareApprove.hidden = !!approved;
       note.hidden = !approved;
       if (approved) {
         note.innerHTML = `You approved this on GitHub ${ago(approved.at)}` + (approved.url ? ` · <a href="${approved.url}" target="_blank" rel="noopener">see it</a>` : "") + ".";
