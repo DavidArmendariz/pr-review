@@ -994,8 +994,9 @@ const Acks = (function () {
         settle();
       },
       failed(ack) {
-        settle();
-        setStatus("Not submitted: " + (ack.error || "it couldn't be submitted") + ".", "err");
+        // settle() refreshes the status line, so the error goes on after it or the refresh wipes it.
+        waiting = false;
+        refresh().then(() => setStatus("Not submitted: " + (ack.error || "it couldn't be submitted").replace(/^Not submitted: /, "").replace(/\.$/, "") + ".", "err"));
       },
       queued(woke) { setStatus(LABELS[event] + ": " + Acks.queuedText(woke), woke ? "err" : ""); },
     });

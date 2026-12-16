@@ -51,7 +51,7 @@ def main():
     try:
         head = gh(["pr", "view", number, "-R", repo, "--json", "headRefOid", "-q", ".headRefOid"], env).strip()
         if not head.startswith(commit):
-            print(f"Not submitted: the PR head moved to {head[:7]} since the reviewed commit {commit[:7]}.",
+            print(f"the PR has a new commit ({head[:7]}) since this review ({commit[:7]}). Update the review, or submit on GitHub",
                   file=sys.stderr)
             return 3
         gh(["pr", "review", number, "-R", repo, FLAGS[event], "--body-file", "-"], env, stdin=body)
