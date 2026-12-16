@@ -153,7 +153,7 @@ function age(iso) {
   return `${Math.round(hours / 24)}d`;
 }
 
-const GEN_POLL_MS = 30 * 1000;
+const POLL_MS = 30 * 1000;
 const flashes = {};
 const NOTIFICATIONS = location.pathname === "/notifications";
 if (NOTIFICATIONS) {
@@ -554,7 +554,9 @@ document.addEventListener("change", event => {
   const select = event.target;
   if (select.dataset.reviewer) picked[select.dataset.reviewer] = select.value;
 });
-setInterval(() => { if (prs.some(p => p.generating) || mine.some(p => p.explaining)) load(); }, GEN_POLL_MS);
+// Reads the server's cached GitHub answers, which the desktop app (or Refresh) renews; showing the page re-reads them.
+setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 document.addEventListener("toggle", event => {
   const id = event.target.dataset?.section;
   if (id) toggled.set(id, event.target.open);
