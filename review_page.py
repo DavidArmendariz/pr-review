@@ -201,6 +201,7 @@ TOOLS = r"""
   <button class="primary" data-mode="opinion" title="The model above reviews this commit too and adds what it finds to this page">Second opinion</button>
   <button data-mode="demo" title="Runs this PR's code in an isolated copy of the app on this machine and records it working. Takes a while.">Record demo</button>
   <button data-mode="rebuild" title="Build this page again from scratch">Rebuild</button>
+  <button data-agents title="Live terminals for running reviews (⌘⌥A)" hidden>Agents</button>
 </div>
 <script>
 (function () {
@@ -223,11 +224,11 @@ TOOLS = r"""
   function show(info) {
     const run = info.generating;
     box.hidden = false;
-    box.querySelectorAll("button, select").forEach(el => { el.hidden = !!run; });
+    box.querySelectorAll("button[data-mode], select").forEach(el => { el.hidden = !!run; });
+    box.querySelector("[data-agents]").hidden = !navigator.userAgent.includes("Electron");
     if (run) {
       const mins = Math.max(0, Math.round((Date.now() - new Date(run.started)) / 60000));
-      const follow = (run.log ? ` · <a href="/runs/${run.log}" target="_blank" rel="noopener">log</a>` : "")
-        + (navigator.userAgent.includes("Electron") ? ' · <a href="/agents" title="Open its live terminal (⌘⌥A)">watch live</a>' : "");
+      const follow = run.log ? ` · <a href="/runs/${run.log}" target="_blank" rel="noopener">log</a>` : "";
       state.innerHTML = `${VERBS[run.mode] || "Working"}… ${mins}m · ${run.label || ""}${follow}`;
     } else if (wasRunning) {
       state.innerHTML = 'Finished · <a href="">reload</a>';
@@ -257,6 +258,8 @@ TOOLS = r"""
   }
 
   box.addEventListener("click", async event => {
+    // The desktop app opens its Agents window for this address instead of loading it.
+    if (event.target.closest("[data-agents]")) return void (location.href = "/agents");
     const button = event.target.closest("button[data-mode]");
     if (!button) return;
     const mode = button.dataset.mode;
