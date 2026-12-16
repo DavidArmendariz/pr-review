@@ -202,6 +202,11 @@ TOOLS = r"""
   <button data-mode="demo" title="Runs this PR's code in an isolated copy of the app on this machine and records it working. Takes a while.">Record demo</button>
   <button data-mode="rebuild" title="Build this page again from scratch">Rebuild</button>
 </div>
+<style>
+  .review-box.locked .post-actions button { opacity: .4; pointer-events: none; }
+  .review-box .lock-note { margin: 0 0 10px; font-size: 13px; color: #e0a84a; }
+  .review-box .lock-note a { color: inherit; }
+</style>
 <script>
 (function () {
   const KEY = __KEY__;
@@ -219,6 +224,31 @@ TOOLS = r"""
   const VERBS = { update: "Updating", rebuild: "Rebuilding", requests: "Going deeper", opinion: "Second opinion", demo: "Recording demo" };
   let wasRunning = false;
   let timer = null;
+  // An update or rebuild replaces this review, so submitting from it would judge the old one: hold the buttons until reload.
+  const REWRITES = new Set(["update", "rebuild"]);
+  const reviewBox = document.querySelector(".review-box");
+  const lockNote = document.createElement("div");
+  lockNote.className = "lock-note";
+  lockNote.hidden = true;
+  reviewBox?.querySelector(".post-actions")?.before(lockNote);
+  let rewritten = false;
+  reviewBox?.addEventListener("click", event => {
+    if (reviewBox.classList.contains("locked") && event.target.closest(".post-actions button")) {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+    }
+  }, true);
+  function lockReview(run) {
+    if (!reviewBox) return;
+    rewritten = rewritten || (run && REWRITES.has(run.mode));
+    const locked = rewritten;
+    reviewBox.classList.toggle("locked", locked);
+    lockNote.hidden = !locked;
+    if (!locked) return;
+    lockNote.innerHTML = run && REWRITES.has(run.mode)
+      ? `${VERBS[run.mode]} this review. You can submit once it's done and you've read it.`
+      : 'The review was updated. <a href="">Reload</a> to read it before you submit.';
+  }
 
   function show(info) {
     const run = info.generating;
@@ -234,6 +264,7 @@ TOOLS = r"""
       state.textContent = "";
     }
     wasRunning = wasRunning || !!run;
+    lockReview(run);
     if (!select.options.length) {
       const taken = new Set([info.reviewer, ...(info.opinions || []).map(o => o.reviewer)]);
       const pick = (info.enabled.find(r => !taken.has(r.id)) || info.enabled[0] || {}).id;
