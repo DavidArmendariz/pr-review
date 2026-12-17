@@ -435,7 +435,17 @@ CHAT_WIDGET = r"""
       pointer-events: none; transition: transform .22s cubic-bezier(.4, 0, 1, 1), opacity .2s ease-in, visibility 0s linear .22s; }
     #pr-chat.open .panel { opacity: 1; transform: none; visibility: visible; pointer-events: auto;
       transition: transform .28s cubic-bezier(.2, .9, .3, 1.08), opacity .16s ease-out, visibility 0s; }
+    /* Docked, the chat fills the right edge and the page makes room for it. */
+    #pr-chat.docked .panel { top: 0; right: 0; bottom: 0; height: auto; max-width: calc(100vw - 360px); border: none;
+      border-left: 1px solid var(--c-line); border-radius: 0; box-shadow: none; transform: translateX(100%); transform-origin: center; }
+    #pr-chat.docked.open .panel { transform: none; }
+    #pr-chat.docked.open .fab { display: none; }
+    html.pr-chat-docked body { margin-right: var(--pr-chat-dock); }
     @media (prefers-reduced-motion: reduce) { #pr-chat .panel, #pr-chat.open .panel { transition: none; } }
+    #pr-chat .icon.dock { display: inline-flex; padding: 4px; border-radius: 6px; position: relative; }
+    #pr-chat .icon.dock svg { width: 16px; height: 16px; }
+    #pr-chat .icon.dock[data-tip]:hover::after { content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: 0;
+      white-space: nowrap; font-size: 11.5px; padding: 3px 7px; border-radius: 5px; background: var(--c-text); color: var(--c-bg); pointer-events: none; z-index: 2; }
     #pr-chat .grip { position: absolute; left: 0; top: 0; bottom: 0; width: 6px; cursor: ew-resize; z-index: 1; }
     #pr-chat .grip:hover, #pr-chat .grip.dragging { background: color-mix(in srgb, var(--c-accent) 35%, transparent); }
     #pr-chat .head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--c-line); }
@@ -447,7 +457,7 @@ CHAT_WIDGET = r"""
     #pr-chat .icon { background: none; border: none; color: var(--c-muted); cursor: pointer; font-size: 12.5px; padding: 2px 4px; }
     #pr-chat .icon:hover { color: var(--c-text); }
     #pr-chat [data-close] { display: inline-flex; margin-left: 8px; padding-left: 12px; border-left: 1px solid var(--c-line); border-radius: 0; }
-    #pr-chat .log { flex: 1; overflow-y: auto; padding: 18px 18px; display: flex; flex-direction: column; gap: 22px; }
+    #pr-chat .log { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 18px 18px; display: flex; flex-direction: column; gap: 22px; }
     #pr-chat .hello { color: var(--c-muted); font-size: 13px; margin: auto 8px; text-align: center; }
     #pr-chat .msg { max-width: 92%; overflow-wrap: anywhere; }
     #pr-chat .msg.me { align-self: flex-end; background: var(--c-me); padding: 10px 14px; border-radius: 12px 12px 2px 12px; white-space: pre-wrap; }
@@ -498,6 +508,7 @@ CHAT_WIDGET = r"""
     <div class="grip" title="Drag to resize"></div>
     <div class="head"><strong>Ask about this PR</strong><select title="Who answers"></select>
       <button class="icon" type="button" data-clear title="Start a new conversation">Clear</button>
+      <button class="icon dock" type="button" data-dock aria-label="Dock to the side"></button>
       <button class="icon" type="button" data-close title="Close" aria-label="Close">✕</button></div>
     <div class="log"></div>
     <div class="error" hidden></div>
@@ -530,9 +541,40 @@ CHAT_WIDGET = r"""
   const WIDTH_KEY = "pr-chat-width";
   const panel = root.querySelector(".panel");
   const grip = root.querySelector(".grip");
-  // Dragging the left edge sets the width, kept for every review page; the CSS caps it to the window.
-  const setWidth = px => { panel.style.width = `min(${Math.max(360, Math.round(px))}px, calc(100vw - 32px))`; };
-  if (Number(localStorage.getItem(WIDTH_KEY))) setWidth(Number(localStorage.getItem(WIDTH_KEY)));
+  const DOCK_KEY = "pr-chat-docked";
+  const DOCK_WIDTH_KEY = "pr-chat-dock-width";
+  const dockButton = root.querySelector("[data-dock]");
+  const docked = () => root.classList.contains("docked");
+  const DOCK_ICONS = {
+    dock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg>',
+    float: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><rect x="12" y="12" width="6" height="5" rx="1"/></svg>',
+  };
+  // Dragging the left edge sets the width, kept for every review page, one width floating and one docked.
+  const setWidth = px => {
+    if (docked()) {
+      const width = Math.round(Math.min(Math.max(320, px), window.innerWidth - 360));
+      panel.style.width = width + "px";
+      document.documentElement.style.setProperty("--pr-chat-dock", width + "px");
+      return;
+    }
+    panel.style.width = `min(${Math.max(360, Math.round(px))}px, calc(100vw - 32px))`;
+  };
+  const savedWidth = () => Number(localStorage.getItem(docked() ? DOCK_WIDTH_KEY : WIDTH_KEY));
+  function applyDock(dock) {
+    root.classList.toggle("docked", dock);
+    document.documentElement.classList.toggle("pr-chat-docked", dock && root.classList.contains("open"));
+    dockButton.innerHTML = dock ? DOCK_ICONS.float : DOCK_ICONS.dock;
+    dockButton.dataset.tip = dock ? "Float the chat" : "Dock to the side";
+    dockButton.setAttribute("aria-label", dockButton.dataset.tip);
+    panel.style.width = "";
+    setWidth(savedWidth() || (dock ? 520 : 720));
+  }
+  applyDock(localStorage.getItem(DOCK_KEY) === "1");
+  dockButton.addEventListener("click", () => {
+    localStorage.setItem(DOCK_KEY, docked() ? "" : "1");
+    applyDock(!docked());
+  });
+  window.addEventListener("resize", () => { if (docked()) setWidth(savedWidth() || 520); });
   grip.addEventListener("pointerdown", event => {
     event.preventDefault();
     grip.setPointerCapture(event.pointerId);
@@ -543,7 +585,7 @@ CHAT_WIDGET = r"""
     grip.addEventListener("pointerup", () => {
       grip.removeEventListener("pointermove", move);
       grip.classList.remove("dragging");
-      localStorage.setItem(WIDTH_KEY, String(Math.round(panel.getBoundingClientRect().width)));
+      localStorage.setItem(docked() ? DOCK_WIDTH_KEY : WIDTH_KEY, String(Math.round(panel.getBoundingClientRect().width)));
     }, { once: true });
   });
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -743,6 +785,7 @@ CHAT_WIDGET = r"""
 
   function setOpen(open) {
     root.classList.toggle("open", open);
+    document.documentElement.classList.toggle("pr-chat-docked", open && docked());
     sessionStorage.setItem(OPEN_KEY, open ? "1" : "");
     if (open) { input.focus(); log.scrollTop = log.scrollHeight; }
   }
