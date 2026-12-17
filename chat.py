@@ -203,6 +203,17 @@ class Chat:
                                                       "seconds": round(time.monotonic() - started)})
         self.ask_next(name)
 
+    def rewind(self, name, message_id):
+        """Removes one of your questions and everything after it, so the next question sees only what came before."""
+        with self.lock:
+            history = messages(name)
+            if any(m.get("state") in ("pending", "queued") for m in history):
+                raise ChatError("wait for the answers before rewinding")
+            if not any(m["id"] == message_id and m.get("role") == "user" for m in history):
+                raise ChatError("that question is no longer in the conversation")
+            docs = [m["id"] for m in history if m["id"] >= message_id]
+            page_db.mutate(name, lambda collections: [collections.get(COLLECTION, {}).pop(doc, None) for doc in docs])
+
     def clear(self, name):
         with self.lock:
             if any(m.get("state") in ("pending", "queued") for m in messages(name)):

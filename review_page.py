@@ -454,6 +454,15 @@ CHAT_WIDGET = r"""
     #pr-chat .msg.me.queued { opacity: .6; border: 1px dashed var(--c-accent); }
     #pr-chat .msg.me .queued-tag { display: block; font-size: 11.5px; color: var(--c-muted); margin-top: 2px; }
     #pr-chat .msg.bot { align-self: flex-start; }
+    #pr-chat .turn { display: flex; flex-direction: column; max-width: 92%; }
+    #pr-chat .turn.me { align-self: flex-end; align-items: flex-end; }
+    #pr-chat .turn.bot { align-self: flex-start; }
+    #pr-chat .turn > .msg { max-width: 100%; }
+    #pr-chat .acts { display: flex; gap: 14px; margin-top: 6px; font-size: 12px; visibility: hidden; }
+    #pr-chat .turn:hover .acts, #pr-chat .acts:focus-within { visibility: visible; }
+    #pr-chat .acts button { background: none; border: none; padding: 0; font: inherit; color: var(--c-muted); cursor: pointer; }
+    #pr-chat .acts button:hover { color: var(--c-text); }
+    #pr-chat .acts button:disabled { opacity: .45; cursor: default; }
     #pr-chat .msg.bot .who { color: var(--c-muted); font-size: 11.5px; margin-bottom: 8px; }
     #pr-chat .msg.bot .body > :first-child { margin-top: 0; } #pr-chat .msg.bot .body > :last-child { margin-bottom: 0; }
     #pr-chat .msg.bot .body { line-height: 1.6; }
@@ -563,6 +572,7 @@ CHAT_WIDGET = r"""
 
   function render() {
     const pending = messages.find(m => m.state === "pending");
+    const busy = messages.some(m => m.state === "pending" || m.state === "queued");
     root.classList.toggle("busy", !!pending);
     send.disabled = sending;
     // While an answer runs, a new question waits its turn on the server.
@@ -571,11 +581,15 @@ CHAT_WIDGET = r"""
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     log.innerHTML = messages.length ? messages.map(m => {
       if (m.role === "user" && m.state === "queued") return `<div class="msg me queued">${esc(m.text)}<span class="queued-tag">Queued</span></div>`;
-      if (m.role === "user") return `<div class="msg me">${esc(m.text)}</div>`;
+      if (m.role === "user") return `<div class="turn me"><div class="msg me">${esc(m.text)}</div><div class="acts">
+        <button type="button" data-copy="${esc(m.id)}">Copy</button>
+        <button type="button" data-edit="${esc(m.id)}" ${busy ? "disabled" : ""}>Edit</button>
+        <button type="button" data-rewind="${esc(m.id)}" ${busy ? "disabled" : ""}>Rewind to here</button></div></div>`;
       const who = (logoFor(m.reviewer) ? `<img src="${logoFor(m.reviewer)}" alt="">` : "") + esc(m.label || "") + (m.seconds ? `, answered in ${m.seconds}s` : "");
       const body = m.state === "pending" ? `<span class="thinking">Thinking… <span class="clock" data-at="${esc(m.at)}">${elapsed(m.at)}</span></span>`
         : m.state === "failed" ? esc(m.text) : markdown(m.text);
-      return `<div class="msg bot ${m.state === "failed" ? "failed" : ""}"><div class="who">${who}</div><div class="body">${body}</div></div>`;
+      const acts = m.state === "done" ? `<div class="acts"><button type="button" data-copy="${esc(m.id)}">Copy</button></div>` : "";
+      return `<div class="turn bot"><div class="msg bot ${m.state === "failed" ? "failed" : ""}"><div class="who">${who}</div><div class="body">${body}</div></div>${acts}</div>`;
     }).join("") : '<div class="hello">Ask anything about this PR: why a change was made, what a finding means, what could break. The answer reads the code at the reviewed commit.</div>';
     if (atBottom || pending) log.scrollTop = log.scrollHeight;
     clearInterval(ticker);
@@ -726,6 +740,35 @@ CHAT_WIDGET = r"""
   root.querySelector("[data-clear]").addEventListener("click", async () => {
     if (!messages.length || !window.confirm("Clear this conversation?")) return;
     try { await post("chat-clear", {}); showError(""); } catch (error) { console.error(error); showError(error.message); }
+  });
+  async function rewind(id) {
+    await post("chat-rewind", { id });
+    showError("");
+  }
+  log.addEventListener("click", async event => {
+    const button = event.target.closest("[data-copy], [data-edit], [data-rewind]");
+    if (!button) return;
+    const id = button.dataset.copy || button.dataset.edit || button.dataset.rewind;
+    const message = messages.find(m => m.id === id);
+    if (!message) return;
+    try {
+      if (button.dataset.copy) {
+        await navigator.clipboard.writeText(message.text);
+        button.textContent = "Copied";
+        setTimeout(() => { button.textContent = "Copy"; }, 1500);
+      } else if (button.dataset.rewind) {
+        if (!window.confirm("Remove this question and everything after it?")) return;
+        await rewind(id);
+      } else {
+        await rewind(id);
+        input.value = message.text;
+        input.dispatchEvent(new Event("input"));
+        input.focus();
+      }
+    } catch (error) {
+      console.error(error);
+      showError(error.message);
+    }
   });
   send.addEventListener("click", ask);
   input.addEventListener("keydown", event => {

@@ -1223,11 +1223,13 @@ class Handler(BaseHTTPRequestHandler):
             if action == "message":
                 BUTTONS.message(name, str(body.get("text", "")))
                 return self.send(200, {"ok": True})
-            if action in ("ask", "chat-clear"):
+            if action in ("ask", "chat-clear", "chat-rewind"):
                 try:
                     if action == "ask":
                         CHAT.ask(name, str(body.get("question", "")), str(body.get("reviewer", "")),
                                  str(body.get("review_text", "")))
+                    elif action == "chat-rewind":
+                        CHAT.rewind(name, str(body.get("id", "")))
                     else:
                         CHAT.clear(name)
                 except chat.ChatError as error:
