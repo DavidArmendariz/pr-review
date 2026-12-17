@@ -46,6 +46,7 @@ DEFAULT_SETTINGS = {
     "auto_generate": False,
     "auto_interval_minutes": 5,
     "auto_since": None,
+    "chat_connectors": [],
     "people": {},
     "explainer_skills": {},
 }
@@ -315,13 +316,53 @@ CLAUDE_READ_TOOLS = ["Read", "Grep", "Glob", "Bash(git show:*)", "Bash(git diff:
                      "Bash(git grep:*)", "Bash(gh pr view:*)", "Bash(gh pr diff:*)", "Bash(gh api:*)"]
 
 
+CONNECTORS_FILE = STATE_DIR / "connectors.json"
+CONNECTOR_LINE_RE = re.compile(r"^(?P<name>[^:\n]+): .* - (?P<state>.+)$")
+
+
+def list_connectors(envs, refresh=False):
+    """The MCP servers `claude mcp list` reports across the accounts' Claude configs, connected ones first:
+    [{"name", "connected"}]. Saved to disk, since the command checks every server and takes a while."""
+    if not refresh and CONNECTORS_FILE.exists():
+        return json.loads(CONNECTORS_FILE.read_text())
+    found = {}
+    for env in envs:
+        out = subprocess.run(["claude", "mcp", "list"], env=env, capture_output=True, text=True, timeout=180,
+                             check=True).stdout
+        for line in out.splitlines():
+            match = CONNECTOR_LINE_RE.match(line.strip())
+            if match:
+                connected = "Connected" in match["state"]
+                found[match["name"]] = found.get(match["name"], False) or connected
+    connectors = sorted(({"name": name, "connected": up} for name, up in found.items()),
+                        key=lambda c: (not c["connected"], c["name"].lower()))
+    STATE_DIR.mkdir(exist_ok=True)
+    CONNECTORS_FILE.write_text(json.dumps(connectors, indent=1))
+    return connectors
+
+
+def connector_rule(name):
+    """Claude's permission rule for every tool of one MCP server: "claude.ai Slack" -> "mcp__claude_ai_Slack"."""
+    return "mcp__" + re.sub(r"[^A-Za-z0-9_-]", "_", name)
+
+
+def save_chat_connectors(names):
+    """Saves which MCP servers a Claude chat answer may use, all of each server's tools."""
+    with LOCK:
+        settings = {**load_settings(), "chat_connectors": list(dict.fromkeys(str(n) for n in names))}
+        STATE_DIR.mkdir(exist_ok=True)
+        SETTINGS_FILE.write_text(json.dumps(settings, indent=1))
+    return load_settings()
+
+
 def ask(reviewer_id, prompt, cwd, env):
     """Answers one question read-only and returns the answer text. Raises ReviewerError."""
     engine, model = split(reviewer_id)
     env = {**env, "PR_REVIEW_ENGINE": engine}
     with tempfile.TemporaryDirectory() as tmp:
         if engine == "claude":
-            args = ["claude", "-p", "--model", model, "--allowedTools", *CLAUDE_READ_TOOLS,
+            connectors = [connector_rule(name) for name in load_settings()["chat_connectors"]]
+            args = ["claude", "-p", "--model", model, "--allowedTools", *CLAUDE_READ_TOOLS, *connectors,
                     "--disallowedTools", "Edit", "Write", "NotebookEdit", "--", prompt]
         elif engine == "grok":
             # Headless plan mode ends the run with no answer at the first command it can't approve.

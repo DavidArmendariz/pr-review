@@ -1016,6 +1016,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"reviews": past_reviews()})
         if path == "/settings":
             return self.send(200, (HERE / "settings.html").read_bytes(), "text/html; charset=utf-8")
+        if path == "/api/connectors":
+            refresh = parse_qs(urlparse(self.path).query).get("refresh") == ["1"]
+            try:
+                found = reviewers.list_connectors([claude_env(a, os.environ) for a in accounts()], refresh)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                return self.send(502, {"error": f"couldn't list the connectors: {error}"})
+            return self.send(200, {"connectors": found, "enabled": reviewers.load_settings()["chat_connectors"]})
         if path == "/api/settings":
             return self.send(200, {"catalog": reviewers.catalog(), "settings": reviewers.load_settings(),
                                    "accounts": [account_summary(a) for a in accounts()],
@@ -1251,7 +1258,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlparse(self.path).path
         page_api = PAGE_API_RE.match(path)
-        allowed = path in ("/api/done", "/api/generate", "/api/explainer", "/api/settings", "/api/style", "/api/people", "/api/explainer-skill", "/api/ask-people") or (page_api and page_api.group(2) != "db")
+        allowed = path in ("/api/done", "/api/generate", "/api/explainer", "/api/settings", "/api/style", "/api/people", "/api/explainer-skill", "/api/ask-people", "/api/chat-connectors") or (page_api and page_api.group(2) != "db")
         # Custom header forces a CORS preflight, so other sites can't write here, post to GitHub or start sessions.
         if not allowed or not self.local_host() or self.headers.get("X-PR-Review") != "1":
             return self.send(404, {"error": "not found"})
@@ -1266,6 +1273,11 @@ class Handler(BaseHTTPRequestHandler):
         repo, _, number = str(body.get("key", "")).partition("#")
         if path == "/api/settings":
             return self.save_settings(body)
+        if path == "/api/chat-connectors":
+            names = body.get("enabled")
+            if not isinstance(names, list):
+                return self.send(400, {"error": "bad connectors"})
+            return self.send(200, {"settings": reviewers.save_chat_connectors(names)})
         if path == "/api/style":
             return self.save_style(body)
         if path == "/api/people":

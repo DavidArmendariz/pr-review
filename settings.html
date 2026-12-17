@@ -54,6 +54,11 @@
   .badge { font-size: 12px; color: var(--good); font-weight: 600; }
   button.link { font: inherit; font-size: 13px; background: none; border: none; color: var(--muted); padding: 0; cursor: pointer; }
   button.link:hover { color: var(--bad); }
+  button.link.refresh { color: var(--accent); margin-left: 4px; }
+  #connectors details { margin-top: 14px; }
+  #connectors details .connectors { margin-top: 10px; }
+  .connectors { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 18px; }
+  .connectors .check.off { color: var(--muted); cursor: default; }
   .add { margin-top: 12px; }
   .results { margin-top: 6px; max-height: 320px; overflow: auto; }
   .results .item { cursor: pointer; }
@@ -110,6 +115,8 @@
     <a href="#models">Reviewers in the dropdowns</a>
     <a href="#style-section">Review style</a>
     <a href="#skill-section">Review skill</a>
+    <p class="group">Chat</p>
+    <a href="#chat-connectors">What the chat can reach</a>
     <p class="group">Your PRs</p>
     <a href="#people">People who review your PRs</a>
     <a href="#explainer">PR explainer skill</a>
@@ -129,6 +136,14 @@
       posted to GitHub. Works only while the inbox is running.</p>
     <label class="check"><input type="checkbox" id="auto"> Review new requests automatically</label>
     <label class="check every">Check GitHub every <select id="auto-interval"></select></label>
+  </div>
+
+  <div class="section" id="chat-connectors">
+    <h2>What the chat can reach</h2>
+    <p class="hint">Connectors from your Claude account that Claude answers in the review chat may use, with
+      everything each one can do, posting and editing included. Grok and Codex answers don't use them.
+      <button class="link refresh" id="connectors-refresh" type="button">Check again</button></p>
+    <div id="connectors"><p class="hint">Looking up your connectors. This takes a few seconds the first time.</p></div>
   </div>
 
   <div class="section" id="people">
@@ -448,6 +463,54 @@ function add(id) {
 document.getElementById("default").addEventListener("change", event => { current = event.target.value; render(); save(); });
 document.getElementById("people-account").addEventListener("change", event => showAccount(event.target.value));
 document.getElementById("auto").addEventListener("change", event => { auto = event.target.checked; save(); });
+
+// A connector name as people know it: "claude.ai Slack" reads as "Slack".
+const connectorName = name => name.replace(/^claude\.ai /, "");
+let chatConnectors = [];
+
+async function loadConnectors(refresh = false) {
+  const box = document.getElementById("connectors");
+  if (refresh) box.innerHTML = '<p class="hint">Checking every connector again. This takes a few seconds.</p>';
+  try {
+    const res = await fetch("/api/connectors" + (refresh ? "?refresh=1" : ""));
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error);
+    chatConnectors = body.enabled;
+    const row = c => {
+      const on = chatConnectors.includes(c.name);
+      return `<label class="check${c.connected || on ? "" : " off"}"><input type="checkbox" data-connector="${esc(c.name)}"
+        ${on ? "checked" : ""} ${c.connected || on ? "" : "disabled"}> ${esc(connectorName(c.name))}</label>`;
+    };
+    const ready = body.connectors.filter(c => c.connected || chatConnectors.includes(c.name));
+    const rest = body.connectors.filter(c => !ready.includes(c));
+    box.innerHTML = (ready.length ? `<div class="connectors">${ready.map(row).join("")}</div>` : '<p class="hint">You are not signed in to any connector in Claude.</p>')
+      + (rest.length ? `<details class="tool-group"><summary>${rest.length} more you aren't signed in to.&nbsp;<span class="count">Sign in to them in Claude to use them here.</span></summary>
+        <div class="connectors">${rest.map(row).join("")}</div></details>` : "");
+  } catch (error) {
+    console.error(error);
+    box.innerHTML = `<p class="hint">Couldn't list the connectors: ${esc(error.message)}</p>`;
+  }
+}
+
+document.getElementById("connectors").addEventListener("change", async event => {
+  const name = event.target.dataset.connector;
+  if (!name) return;
+  chatConnectors = event.target.checked ? [...chatConnectors, name] : chatConnectors.filter(n => n !== name);
+  status("Saving…");
+  try {
+    const res = await fetch("/api/chat-connectors", { method: "POST",
+      headers: { "Content-Type": "application/json", "X-PR-Review": "1" }, body: JSON.stringify({ enabled: chatConnectors }) });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error);
+    chatConnectors = body.settings.chat_connectors;
+    status("Saved", "ok");
+  } catch (error) {
+    console.error(error);
+    status("Not saved: " + error.message, "err");
+  }
+});
+document.getElementById("connectors-refresh").addEventListener("click", () => loadConnectors(true));
+loadConnectors();
 document.getElementById("auto-interval").addEventListener("change", event => { autoMinutes = Number(event.target.value); save(); });
 document.getElementById("find").addEventListener("input", () => { active = 0; renderResults(); });
 document.getElementById("find").addEventListener("keydown", event => {
