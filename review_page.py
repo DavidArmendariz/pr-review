@@ -267,8 +267,9 @@ TOOLS = r"""
     wasRunning = wasRunning || !!run;
     lockReview(run);
     if (!select.options.length) {
-      const taken = new Set([info.reviewer, ...(info.opinions || []).map(o => o.reviewer)]);
-      const pick = (info.enabled.find(r => !taken.has(r.id)) || info.enabled[0] || {}).id;
+      const model = id => String(id || "").replace(/-(low|medium|high|xhigh|max)$/, "");
+      const taken = new Set([info.reviewer, ...(info.opinions || []).map(o => o.reviewer)].map(model));
+      const pick = (info.enabled.find(r => !taken.has(model(r.id))) || info.enabled[0] || {}).id;
       const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
       const short = box.classList.contains("in-side");
       select.innerHTML = info.enabled.map(r => `<option value="${esc(r.id)}" title="${esc(r.label)}" ${r.id === pick ? "selected" : ""}>${esc(short ? r.label.split(" · ").pop() : r.label)}</option>`).join("");
