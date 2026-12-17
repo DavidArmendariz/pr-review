@@ -458,10 +458,14 @@ CHAT_WIDGET = r"""
     #pr-chat .turn.me { align-self: flex-end; align-items: flex-end; }
     #pr-chat .turn.bot { align-self: flex-start; }
     #pr-chat .turn > .msg { max-width: 100%; }
-    #pr-chat .acts { display: flex; gap: 14px; margin-top: 6px; font-size: 12px; visibility: hidden; }
+    #pr-chat .acts { display: flex; gap: 2px; margin-top: 4px; visibility: hidden; }
     #pr-chat .turn:hover .acts, #pr-chat .acts:focus-within { visibility: visible; }
-    #pr-chat .acts button { background: none; border: none; padding: 0; font: inherit; color: var(--c-muted); cursor: pointer; }
-    #pr-chat .acts button:hover { color: var(--c-text); }
+    #pr-chat .acts button { position: relative; display: inline-flex; background: none; border: none; padding: 5px; border-radius: 6px; color: var(--c-muted); cursor: pointer; }
+    #pr-chat .acts button:hover:not(:disabled) { color: var(--c-text); background: color-mix(in srgb, var(--c-text) 10%, transparent); }
+    #pr-chat .acts svg { width: 15px; height: 15px; }
+    #pr-chat .acts button[data-tip]:hover::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%);
+      white-space: nowrap; font-size: 11.5px; padding: 3px 7px; border-radius: 5px; background: var(--c-text); color: var(--c-bg); pointer-events: none; }
+    #pr-chat .turn.me .acts button:last-child[data-tip]:hover::after { left: auto; right: 0; transform: none; }
     #pr-chat .acts button:disabled { opacity: .45; cursor: default; }
     #pr-chat .msg.bot .who { color: var(--c-muted); font-size: 11.5px; margin-bottom: 8px; }
     #pr-chat .msg.bot .body > :first-child { margin-top: 0; } #pr-chat .msg.bot .body > :last-child { margin-bottom: 0; }
@@ -570,6 +574,14 @@ CHAT_WIDGET = r"""
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   }
 
+  const icon = path => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`;
+  const ICONS = {
+    copy: icon('<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'),
+    check: icon('<path d="M20 6 9 17l-5-5"/>'),
+    edit: icon('<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),
+    rewind: icon('<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>'),
+  };
+
   function render() {
     const pending = messages.find(m => m.state === "pending");
     const busy = messages.some(m => m.state === "pending" || m.state === "queued");
@@ -582,13 +594,13 @@ CHAT_WIDGET = r"""
     log.innerHTML = messages.length ? messages.map(m => {
       if (m.role === "user" && m.state === "queued") return `<div class="msg me queued">${esc(m.text)}<span class="queued-tag">Queued</span></div>`;
       if (m.role === "user") return `<div class="turn me"><div class="msg me">${esc(m.text)}</div><div class="acts">
-        <button type="button" data-copy="${esc(m.id)}">Copy</button>
-        <button type="button" data-edit="${esc(m.id)}" ${busy ? "disabled" : ""}>Edit</button>
-        <button type="button" data-rewind="${esc(m.id)}" ${busy ? "disabled" : ""}>Rewind to here</button></div></div>`;
+        <button type="button" data-copy="${esc(m.id)}" data-tip="Copy" aria-label="Copy">${ICONS.copy}</button>
+        <button type="button" data-edit="${esc(m.id)}" data-tip="Edit" aria-label="Edit" ${busy ? "disabled" : ""}>${ICONS.edit}</button>
+        <button type="button" data-rewind="${esc(m.id)}" data-tip="Rewind to here" aria-label="Rewind to here" ${busy ? "disabled" : ""}>${ICONS.rewind}</button></div></div>`;
       const who = (logoFor(m.reviewer) ? `<img src="${logoFor(m.reviewer)}" alt="">` : "") + esc(m.label || "") + (m.seconds ? `, answered in ${m.seconds}s` : "");
       const body = m.state === "pending" ? `<span class="thinking">Thinking… <span class="clock" data-at="${esc(m.at)}">${elapsed(m.at)}</span></span>`
         : m.state === "failed" ? esc(m.text) : markdown(m.text);
-      const acts = m.state === "done" ? `<div class="acts"><button type="button" data-copy="${esc(m.id)}">Copy</button></div>` : "";
+      const acts = m.state === "done" ? `<div class="acts"><button type="button" data-copy="${esc(m.id)}" data-tip="Copy" aria-label="Copy">${ICONS.copy}</button></div>` : "";
       return `<div class="turn bot"><div class="msg bot ${m.state === "failed" ? "failed" : ""}"><div class="who">${who}</div><div class="body">${body}</div></div>${acts}</div>`;
     }).join("") : '<div class="hello">Ask anything about this PR: why a change was made, what a finding means, what could break. The answer reads the code at the reviewed commit.</div>';
     if (atBottom || pending) log.scrollTop = log.scrollHeight;
@@ -747,15 +759,16 @@ CHAT_WIDGET = r"""
   }
   log.addEventListener("click", async event => {
     const button = event.target.closest("[data-copy], [data-edit], [data-rewind]");
-    if (!button) return;
+    if (!button || button.disabled) return;
     const id = button.dataset.copy || button.dataset.edit || button.dataset.rewind;
     const message = messages.find(m => m.id === id);
     if (!message) return;
     try {
       if (button.dataset.copy) {
         await navigator.clipboard.writeText(message.text);
-        button.textContent = "Copied";
-        setTimeout(() => { button.textContent = "Copy"; }, 1500);
+        button.innerHTML = ICONS.check;
+        button.dataset.tip = "Copied";
+        setTimeout(() => { button.innerHTML = ICONS.copy; button.dataset.tip = "Copy"; }, 1500);
       } else if (button.dataset.rewind) {
         if (!window.confirm("Remove this question and everything after it?")) return;
         await rewind(id);
