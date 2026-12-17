@@ -1061,6 +1061,44 @@ SUBTITLES = r"""
 """
 
 
+HEADER = r"""
+<style>
+  .meta .author { display: inline-flex; align-items: center; gap: 6px; }
+  .meta .author img { width: 20px; height: 20px; border-radius: 50%; background: rgba(255, 255, 255, .08); }
+  .meta .added { color: #3fb950; } .meta .removed { color: #f85149; }
+</style>
+<script>
+(() => {
+  const spans = [...document.querySelectorAll(".meta > span")];
+  // "+475 −16 · 23 files": additions green, deletions red, like GitHub.
+  const size = spans.find(s => /^\+\d/.test(s.textContent.trim()));
+  if (size) size.innerHTML = size.innerHTML.replace(/^(\s*)(\+[\d,]+)\s+([−-][\d,]+)/, '$1<span class="added">$2</span> <span class="removed">$3</span>');
+  // "Reviewed 3h ago" from when the last run finished; the commit stays in the tooltip.
+  const reviewed = document.querySelector(".meta .reviewed");
+  const at = __REVIEWED__;
+  if (reviewed && at) {
+    const sha = reviewed.querySelector("code")?.textContent || "";
+    reviewed.title = "Reviewed commit " + sha + " · " + new Date(at).toLocaleString();
+    const ago = () => {
+      const minutes = Math.round((Date.now() - Date.parse(at)) / 60000);
+      reviewed.textContent = "Reviewed " + (minutes < 1 ? "just now" : minutes < 60 ? minutes + "m ago"
+        : minutes < 1440 ? Math.round(minutes / 60) + "h ago" : Math.round(minutes / 1440) + "d ago");
+    };
+    ago();
+    setInterval(ago, 60000);
+  }
+  const span = spans.find(s => /^by \S+$/.test(s.textContent.trim()));
+  if (!span) return;
+  const login = span.textContent.trim().slice(3);
+  const img = Object.assign(document.createElement("img"), { alt: "", loading: "lazy",
+    src: "https://github.com/" + encodeURIComponent(login) + ".png?size=40" });
+  span.classList.add("author");
+  span.replaceChildren("by", img, login);
+})();
+</script>
+"""
+
+
 THEME = r"""
 <script>(() => { const l = document.createElement("link"); l.rel = "icon"; l.type = "image/svg+xml"; l.href = "/favicon.svg"; document.head.append(l); })();</script>
 <style>
@@ -1092,6 +1130,13 @@ THEME = r"""
   .tag { white-space: nowrap; }
 </style>
 """
+
+
+def reviewed_at(repo, number):
+    """When the last review run on this PR finished (the skill stamps checked_at), or None."""
+    path = review_config.REVIEWS_DIR / "index.json"
+    entry = json.loads(path.read_text()).get(f"{repo}#{number}") if path.is_file() else None
+    return entry.get("checked_at") if isinstance(entry, dict) else None
 
 
 def page_built(name):
@@ -1141,7 +1186,7 @@ def render(name):
         html, titled = re.subn(r"<title[^>]*>.*?</title>", lambda _: f"<title>{title}</title>", html, count=1, flags=re.S | re.I)
         if not titled:
             html = html.replace("</style>", f"</style><title>{title}</title>", 1)
-        tools = THEME + SUBTITLES + LEAN + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key) + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name)).replace("__PAGE_BUILT__", json.dumps(page_built(name)))
+        tools = THEME + SUBTITLES + HEADER.replace("__REVIEWED__", json.dumps(reviewed_at(*page))) + LEAN + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key) + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name)).replace("__PAGE_BUILT__", json.dumps(page_built(name)))
         end = html.lower().rfind("</body>")
         html = html[:end] + tools + html[end:] if end >= 0 else html + tools
     if html.lstrip()[:9].lower() == "<!doctype":
