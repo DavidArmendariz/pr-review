@@ -285,7 +285,7 @@ first sentence must stand alone.
 - **Diagrams follow the same rule:** every box and arrow label is plain English describing
   the role ("Treasury bookkeeping", "Escrow account", "event"), never a code identifier.
 
-1. **Header:** title, repo · author · head → base · +A −D, F files · links to the PR, the
+1. **Header:** title, repo, author, head → base, "+A −D in F files", links to the PR, the
    ticket and the diff. No verdict here: context comes first.
    **Sidebar:** wrap the page in `<div class="layout">` with a `<nav class="side">` before
    `.wrap`: PR, Diff and ticket links, then "On this page" links to each `<h2 id>`
@@ -349,9 +349,9 @@ first sentence must stand alone.
    fallback. Copy the last `<script>` IIFE (ignore) and the `article.finding.ignored` CSS
    from `reference-page.html`.
    **Quiet threads collapse by themselves:** a card whose GitHub thread has my comment and
-   no reply after it (or is resolved) collapses to one line, "Commented, no reply yet ·
-   <title>" or "Resolved · <title>", with **Show** to open it. When someone replies after
-   me, it opens again and its title gets "· new reply". This is driven by the `threads`
+   no reply after it (or is resolved) collapses to one line, "Commented, no reply yet:
+   <title>" or "Resolved: <title>", with **Show** to open it. When someone replies after
+   me, it opens again and its title gets "(new reply)". This is driven by the `threads`
    db docs, so it only knows about replies as of the last thread sync. The logic lives in
    `markWaiting` inside the threads `<script>` IIFE in `reference-page.html`, with the
    `article.finding.waiting` / `.replied` CSS. Ignored wins over collapsed.
@@ -403,8 +403,8 @@ first sentence must stand alone.
    the **review box** (step 7): a textarea prefilled with a review summary that matches
    the verdict, and Request changes / Comment / Approve buttons. Put the button that
    matches the verdict first and make it primary. "Approve, no comment" always sits right after Approve.
-8. **Footer:** head sha reviewed, the reviewer label and level ("Reviewed by Grok ·
-   Gemini 4 Neon High, medium"), date. Note that nothing goes to GitHub unless I press Post to PR.
+8. **Footer:** one sentence with the reviewer, level, head sha and date ("Grok Gemini 4 Neon
+   High reviewed commit 3f9c2e1 at medium effort on 1 Jan 2026"). Note that nothing goes to GitHub unless I press Post to PR.
 
 Rules: escape all code and comment text before inserting it into HTML. No blockquotes.
 Plain language. Balance old and new context: each finding's **What breaks** first says
@@ -683,8 +683,8 @@ added to the existing page. Never rewrite or delete the first reviewer's cards.
      a section `<h2 id="opinion-<engine>">Second opinion: <reviewer label> <span class="count">N</span></h2>`
      placed before "Dropped", with a sidebar link and count. A later opinion from the same
      reviewer replaces that section's cards.
-4. Add one sentence to the verdict naming the opinion and what it changed ("Second opinion
-   (Codex · GPT-6-Luna): agrees on 2 findings, adds 1 Medium"). If a new finding is
+4. Add one sentence to the verdict naming the opinion and what it changed ("A second opinion
+   from Codex GPT-6-Luna agrees on 2 findings and adds 1 Medium"). If a new finding is
    blocking, say so there and set `data-blocking` again.
 5. Save the page file, append `{"reviewer": "<id>", "at": "<UTC ISO time>", "new": N,
    "agreed": M}` to the entry's `"opinions"` list in `index.json`, and set `checked_at`.

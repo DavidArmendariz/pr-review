@@ -186,6 +186,9 @@ TOOLS = r"""
     #inbox-tools button:disabled { opacity: .5; cursor: default; }
     #inbox-tools .state { color: #e0a84a; font-size: 12.5px; line-height: 1.45; }
     #inbox-tools .state:empty { display: none; }
+    #inbox-tools .state-actions { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; }
+    #inbox-tools .state-actions:empty { display: none; }
+    #inbox-tools .state-actions a { padding: 0; margin: 0; background: none; }
     #inbox-tools a { color: var(--accent, #6cc4ad); }
     @media (min-width: 1180px) {
       .layout:has(#inbox-tools.in-side) { grid-template-columns: 250px minmax(0, 920px); max-width: 1250px; }
@@ -235,6 +238,9 @@ TOOLS = r"""
     "Kept: the page link, your ignores, the GitHub threads it follows.\n" +
     "Lost: fixed/changed history, Go deeper explanations and corrections, edited Post to PR drafts.\n\nRebuild anyway?";
   const VERBS = { update: "Updating", rebuild: "Rebuilding", requests: "Going deeper", opinion: "Second opinion", demo: "Recording demo" };
+  // What a run is, as the subject of a sentence: "The second opinion by Claude Code Opus is taking longer than usual."
+  const RUNS = { review: "The review", update: "The update", rebuild: "The rebuild", requests: "The deeper look",
+    opinion: "The second opinion", demo: "The demo recording" };
   let wasRunning = false;
   let timer = null;
   // An update or rebuild replaces this review, so submitting from it would judge the old one: hold the buttons until reload.
@@ -269,10 +275,17 @@ TOOLS = r"""
     box.querySelectorAll("button, select").forEach(el => { el.hidden = !!run; });
     if (run) {
       const mins = Math.max(0, Math.round((Date.now() - new Date(run.started)) / 60000));
-      const follow = run.log ? ` · <a href="/runs/${run.log}" target="_blank" rel="noopener">log</a>` : "";
-      state.innerHTML = `${VERBS[run.mode] || "Working"}… ${mins}m · ${run.label || ""}${follow}`;
+      const what = `${RUNS[run.mode] || "The run"} by ${(run.label || "").replace(/ · /g, " ")}`;
+      // The desktop app opens /agents as its Agents tab, which shows every run's terminal, Claude's included.
+      const logs = navigator.userAgent.includes("Electron") ? '<a href="/agents" target="_blank">See what it is doing</a>'
+        : run.log ? `<a href="/runs/${run.log}" target="_blank" rel="noopener">See what it is doing</a>` : "";
+      const actions = links => `<span class="state-actions">${links.filter(Boolean).join("")}</span>`;
+      state.innerHTML = run.slow
+        ? `${what} is taking longer than usual.` +
+          actions([logs, '<a href="" data-retry>Start it again</a>', '<a href="" data-stop>Stop it</a>'])
+        : `${what} has been running for ${mins} ${mins === 1 ? "minute" : "minutes"}.` + actions([logs]);
     } else if (wasRunning) {
-      state.innerHTML = 'Finished · <a href="">reload</a>';
+      state.innerHTML = 'It finished. <a href="">Reload</a> to see what changed.';
     } else {
       state.textContent = "";
     }
@@ -300,6 +313,24 @@ TOOLS = r"""
       console.error(error);
     }
   }
+
+  state.addEventListener("click", async event => {
+    const retry = !!event.target.closest("[data-retry]");
+    if (!retry && !event.target.closest("[data-stop]")) return;
+    event.preventDefault();
+    const ask = retry ? "Stop this run and start it again from the beginning?"
+      : "Stop this run? Nothing it hasn't written to the page yet is kept.";
+    if (!window.confirm(ask)) return;
+    const res = await fetch(retry ? "/api/retry" : "/api/stop", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: KEY }) });
+    if (!res.ok) {
+      state.textContent = (await res.json()).error || "Failed: " + res.status;
+      return;
+    }
+    clearTimeout(timer);
+    if (retry) return refresh();
+    state.innerHTML = 'Stopped. <a href="">Reload</a> to use the tools again.';
+  });
 
   box.addEventListener("click", async event => {
     const button = event.target.closest("button[data-mode]");
@@ -351,7 +382,7 @@ TOOLS = r"""
       if (bareApprove) bareApprove.hidden = !!approved;
       note.hidden = !approved;
       if (approved) {
-        note.innerHTML = `You approved this on GitHub ${ago(approved.at)}` + (approved.url ? ` · <a href="${approved.url}" target="_blank" rel="noopener">see it</a>` : "") + ".";
+        note.innerHTML = `You approved this on GitHub ${ago(approved.at)}.` + (approved.url ? ` <a href="${approved.url}" target="_blank" rel="noopener">See it on GitHub</a>.` : "");
       }
     }
     approve.addEventListener("click", event => {
@@ -527,7 +558,7 @@ CHAT_WIDGET = r"""
     log.innerHTML = messages.length ? messages.map(m => {
       if (m.role === "user" && m.state === "queued") return `<div class="msg me queued">${esc(m.text)}<span class="queued-tag">Queued</span></div>`;
       if (m.role === "user") return `<div class="msg me">${esc(m.text)}</div>`;
-      const who = esc(m.label || "") + (m.seconds ? ` · ${m.seconds}s` : "");
+      const who = esc((m.label || "").replace(/ · /g, " ")) + (m.seconds ? `, answered in ${m.seconds}s` : "");
       const body = m.state === "pending" ? `<span class="thinking">Thinking… <span class="clock" data-at="${esc(m.at)}">${elapsed(m.at)}</span></span>`
         : m.state === "failed" ? esc(m.text) : markdown(m.text);
       return `<div class="msg bot ${m.state === "failed" ? "failed" : ""}"><div class="who">${who}</div><div class="body">${body}</div></div>`;
@@ -1080,14 +1111,18 @@ HEADER = r"""
   .meta .author img { width: 20px; height: 20px; border-radius: 50%; background: rgba(255, 255, 255, .08); }
   .meta .reviewed { display: inline-flex; align-items: center; gap: 6px; }
   .meta .reviewed img { width: 16px; height: 16px; border-radius: 4px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .18); }
+  article.finding.waiting header h3::before { content: attr(data-wait-label) ": "; }
+  article.finding.replied header h3::after { content: " (new reply)"; }
+  article.finding.ignored header h3::before { content: "Ignored: "; }
   .meta .added { color: #3fb950; } .meta .removed { color: #f85149; }
 </style>
 <script>
 (() => {
   const spans = [...document.querySelectorAll(".meta > span")];
-  // "+475 −16 · 23 files": additions green, deletions red, like GitHub.
+  // "+475 −16 in 23 files": additions green, deletions red, like GitHub. Older pages wrote "· 23 files".
   const size = spans.find(s => /^\+\d/.test(s.textContent.trim()));
-  if (size) size.innerHTML = size.innerHTML.replace(/^(\s*)(\+[\d,]+)\s+([−-][\d,]+)/, '$1<span class="added">$2</span> <span class="removed">$3</span>');
+  if (size) size.innerHTML = size.innerHTML.replace(/^(\s*)(\+[\d,]+)\s+([−-][\d,]+)/, '$1<span class="added">$2</span> <span class="removed">$3</span>')
+    .replace(/\s*·\s*(\d[\d,]* files?)/, " in $1");
   // "Reviewed 3h ago" from when the last run finished; the commit stays in the tooltip.
   const reviewed = document.querySelector(".meta .reviewed");
   const info = __REVIEWED__;
@@ -1095,7 +1130,7 @@ HEADER = r"""
   const at = info.at;
   if (reviewed && at) {
     const sha = reviewed.querySelector("code")?.textContent || "";
-    reviewed.title = "Reviewed commit " + sha + " · " + new Date(at).toLocaleString();
+    reviewed.title = "Reviewed commit " + sha + " on " + new Date(at).toLocaleString();
     const ago = () => {
       const minutes = Math.round((Date.now() - Date.parse(at)) / 60000);
       const when = (minutes < 1 ? "just now" : minutes < 60 ? minutes + "m ago"
@@ -1103,7 +1138,7 @@ HEADER = r"""
       const logo = LOGOS[String(info.reviewer || "").split(":")[0]];
       reviewed.replaceChildren(info.label ? "Reviewed by" : "Reviewed");
       if (info.label && logo) reviewed.append(Object.assign(document.createElement("img"), { src: logo, alt: "" }));
-      reviewed.append((info.label ? info.label + " · " : "") + when);
+      reviewed.append((info.label ? info.label + " " : "") + when);
     };
     ago();
     setInterval(ago, 60000);

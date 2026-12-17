@@ -140,7 +140,7 @@
   article.finding.waiting { opacity: .7; padding-block: 10px; }
   article.finding.waiting > :not(header) { display: none; }
   article.finding.waiting header [data-ask], article.finding.waiting header .tag, article.finding.waiting header .pill, article.finding.waiting header .num { display: none; }
-  article.finding.waiting header h3::before { content: attr(data-wait-label) " · "; color: var(--muted); font-weight: 500; }
+  article.finding.waiting header h3::before { content: attr(data-wait-label) ": "; color: var(--muted); font-weight: 500; }
   /* The "fixed in <sha>" tag already says it. */
   article.finding.waiting[data-status="fixed"] header h3::before { content: none; }
   article.finding.waiting header .pill { display: inline; margin-right: 8px; }
@@ -150,12 +150,12 @@
   article.finding.waiting header .ask { flex: 0 0 auto; margin-top: 0; }
   article.finding.waiting[data-source="bugbot"] header .pill { display: inline; }
   article.finding.waiting[data-source="bugbot"] header .pill + .tag { display: inline; }
-  article.finding.replied header h3::after { content: " · new reply"; color: var(--med); font-weight: 600; font-size: 13px; }
+  article.finding.replied header h3::after { content: " (new reply)"; color: var(--med); font-weight: 600; font-size: 13px; }
   article.finding.ignored { opacity: .65; padding-block: 10px; }
   article.finding.ignored > :not(header) { display: none; }
   article.finding.ignored header [data-ask], article.finding.ignored [data-expand] { display: none; }
   article.finding.ignored header .tag, article.finding.ignored header .pill, article.finding.ignored header .num { display: none; }
-  article.finding.ignored header h3::before { content: "Ignored · "; color: var(--muted); font-weight: 500; }
+  article.finding.ignored header h3::before { content: "Ignored: "; color: var(--muted); font-weight: 500; }
   article.finding.ignored header h3 { flex: 1 1 auto; font-size: 14px; }
   article.finding.ignored header .ask { flex: 0 0 auto; margin-top: 0; }
   details.tech { margin: 6px 0 4px; }
@@ -246,7 +246,7 @@
   <div class="meta">
     <span>PR #1234</span><span>example-org/storefront</span><span>by example-author</span>
     <span><code>shop-123-outbox-pack</code> → <code>main</code></span>
-    <span>+842 −517 · 34 files</span>
+    <span>+842 −517 in 34 files</span>
     <span class="reviewed">Reviewed at <code>3f9c2e1</code></span>
   </div>
   <div class="links">
@@ -423,8 +423,8 @@
       <li><strong>Fix:</strong> when building the event, fall back to the old mark if the new column is empty; later, copy the old mark into the new column.</li>
     </ul></div>
     <details class="tech"><summary>Technical detail</summary>
-    <a class="path" href="https://github.com/example-org/storefront/blob/3f9c2e1a7b5d4c8e9f0a1b2c3d4e5f6a7b8c9d0e/packs/outbox/app/services/outbox/processor.rb#L88-L90" target="_blank" rel="noopener">packs/outbox/app/services/outbox/processor.rb:88</a>
-    · <a href="https://github.com/example-org/storefront/pull/1234#discussion_r1000000001" target="_blank" rel="noopener">BugBot thread</a>
+    <a class="path" href="https://github.com/example-org/storefront/blob/3f9c2e1a7b5d4c8e9f0a1b2c3d4e5f6a7b8c9d0e/packs/outbox/app/services/outbox/processor.rb#L88-L90" target="_blank" rel="noopener">packs/outbox/app/services/outbox/processor.rb:88</a>, from the
+    <a href="https://github.com/example-org/storefront/pull/1234#discussion_r1000000001" target="_blank" rel="noopener">BugBot thread</a>
 <pre>def self.event_for(row)
   Event.new(**row.attributes.symbolize_keys.slice(*Event.members))
 end</pre>
@@ -575,7 +575,7 @@ The other notes are minor cleanups.</textarea>
     </div>
   </div>
 
-  <footer>Reviewed head <code>3f9c2e1</code> · Reviewed by Grok · Gemini 4 Neon High, medium · 1 Jan 2026 · Nothing goes to GitHub unless you press Post to PR.</footer>
+  <footer>Grok Gemini 4 Neon High reviewed commit <code>3f9c2e1</code> at medium effort on 1 Jan 2026. Nothing goes to GitHub unless you press Post to PR.</footer>
 </div>
 </div>
 
@@ -1066,7 +1066,7 @@ const Acks = (function () {
   function hunkBlock(doc) {
     const wrap = el("div", "gh-hunk");
     const where = el("div", "gh-hunk-path");
-    where.append(el("code", null, doc.path || ""), document.createTextNode(doc.subject === "file" ? " · whole file" : doc.line ? " · Line " + doc.line : ""));
+    where.append(el("code", null, doc.path || ""), document.createTextNode(doc.subject === "file" ? " (whole file)" : doc.line ? ", line " + doc.line : ""));
     wrap.append(where);
     const lines = (doc.hunk || "").split("\n").filter(l => l.length);
     if (!lines.length) return wrap;
@@ -1093,7 +1093,7 @@ const Acks = (function () {
     head.append(el("strong", null, "GitHub thread"));
     head.append(el("span", "gh-state " + (doc.resolved ? "resolved" : "open"), doc.resolved ? "resolved" : "open"));
     const n = (doc.comments || []).length;
-    head.append(el("span", null, n + (n === 1 ? " comment" : " comments") + (doc.outdated ? " · outdated" : "")));
+    head.append(el("span", null, n + (n === 1 ? " comment" : " comments") + (doc.outdated ? " (outdated)" : "")));
     const link = el("a", null, "Open on GitHub");
     link.href = doc.url; link.target = "_blank"; link.rel = "noopener";
     head.append(link);
@@ -1102,7 +1102,7 @@ const Acks = (function () {
     (doc.comments || []).forEach(c => {
       const item = el("div", "gh-comment" + (c.author === PR.me ? " mine" : ""));
       const meta = el("div", "gh-meta");
-      meta.append(el("b", null, c.author === PR.me ? "you" : c.author), document.createTextNode(" · " + ago(c.at)));
+      meta.append(el("b", null, c.author === PR.me ? "you" : c.author), document.createTextNode(", " + ago(c.at)));
       item.append(meta, el("div", "gh-body", c.body));
       container.append(item);
     });

@@ -25,6 +25,7 @@ import html
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -63,6 +64,8 @@ REVIEWS_INDEX = review_config.REVIEWS_DIR / "index.json"
 DONE_LOCK = threading.Lock()
 GEN_LOCK = threading.Lock()
 GEN_STALE_AFTER = datetime.timedelta(hours=2)
+# Recent runs took 2 to 10 minutes; past this the page asks me to check the run's log and decide.
+SLOW_AFTER = datetime.timedelta(minutes=30)
 EXPLAINER_MARKER = "<!-- pr-explainer:start -->"
 EXPLAINER_SKILL = Path(".claude/skills/pr-explainer/SKILL.md")
 EXPLAIN_LOCK = threading.Lock()
@@ -209,6 +212,16 @@ def generating_state(reviews):
         if live != current:
             GEN_FILE.write_text(json.dumps(live, indent=1))
         return live
+
+
+def stop_run(entry):
+    """Ends a run: `claude stop` for a background session, SIGTERM for a Grok or Codex process."""
+    if entry.get("engine") == "claude":
+        account = next((a for a in accounts() if a.name == entry.get("account")), None)
+        subprocess.run(["claude", "stop", entry["id"]], env=claude_env(account, os.environ),
+                       capture_output=True, text=True, timeout=30, check=True)
+    elif entry.get("pid") and reviewers.alive(entry["pid"]):
+        os.kill(entry["pid"], signal.SIGTERM)
 
 
 def ci_status(rollup):
@@ -1092,8 +1105,34 @@ class Handler(BaseHTTPRequestHandler):
         """What a review page's tools bar needs: who can review, who already did, and any run going."""
         reviews = read_json(REVIEWS_INDEX)
         entry = review_entry(reviews, key)
+        run = generating_state(reviews).get(key)
+        if run:
+            run = {**run, "slow": now_utc() - datetime.datetime.fromisoformat(run["started"]) > SLOW_AFTER}
         return {**reviewers.choices(), "reviewer": entry.get("reviewer"), "opinions": entry.get("opinions", []),
-                "generating": generating_state(reviews).get(key)}
+                "generating": run}
+
+    def stop(self, key, retry=False):
+        """Ends the PR's run; with retry, starts the same mode and reviewer again."""
+        with GEN_LOCK:
+            entry = read_json(GEN_FILE).get(key)
+        if not entry:
+            return self.send(404, {"error": "nothing is running for this PR"})
+        try:
+            stop_run(entry)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            return self.send(502, {"error": f"couldn't stop the run: {error}"})
+        with GEN_LOCK:
+            state = read_json(GEN_FILE)
+            state.pop(key, None)
+            GEN_FILE.write_text(json.dumps(state, indent=1))
+        if not retry:
+            return self.send(200, {"ok": True})
+        repo, number = key.split("#")
+        try:
+            start_review(key, repo, number, entry["mode"], entry["reviewer"])
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            return self.send(502, {"error": f"stopped, but couldn't start it again: {error}"})
+        return self.send(200, {"ok": True})
 
     def save_style(self, body):
         text = body.get("text")
@@ -1234,6 +1273,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.save_explainer_skill(body)
         if path == "/api/explainer":
             return self.explainer(body.get("key", ""), repo, number)
+        if path in ("/api/stop", "/api/retry"):
+            return self.stop(body.get("key", ""), retry=path == "/api/retry")
         if path == "/api/generate":
             return self.generate(body.get("key", ""), repo, number, body.get("mode"), body.get("reviewer"))
         sha = body.get("sha")

@@ -81,6 +81,7 @@ function isTabPage(url) {
 
 function openPage(url) {
   if (!url.startsWith(ORIGIN)) return shell.openExternal(url);
+  if (new URL(url).pathname === '/agents') return showAgents();
   if (isTabPage(url)) return showTab(url);
   showInbox(url);
 }
