@@ -725,7 +725,7 @@ def runs():
 
     found = []
     for key, entry in generating_state(read_json(REVIEWS_INDEX)).items():
-        label = f"{MODES.get(entry.get('mode'), 'Review')} {key} · {entry.get('label', '')}"
+        label = f"{MODES.get(entry.get('mode'), 'Review')} of {key} by {entry.get('label', '')}"
         if entry["engine"] == "claude":
             account = next((a for a in accounts() if a.name == entry.get("account")), None)
             found.append(claude_run(key, entry, label, account))
@@ -948,6 +948,7 @@ def past_reviews():
             "url": f"/review/{name}", "repo": repo, "number": number, "title": title,
             "verdict": verdict_kind(verdict.group(1), verdict_text) if verdict else "", "verdictText": verdict_text,
             "reviewer": reviewers.label_for(reviewer) if reviewer else "",
+            "reviewerLogo": reviewers.logo_url(reviewer),
             "at": datetime.datetime.fromtimestamp(path.stat().st_mtime, datetime.timezone.utc).isoformat(timespec="seconds"),
         })
     return sorted(found, key=lambda r: r["at"], reverse=True)
@@ -1003,6 +1004,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, runs()) if self.local_host() else self.send(404, {"error": "not found"})
         if path == "/api/prs":
             return self.send(200, inbox(fresh=parse_qs(urlparse(self.path).query).get("fresh") == ["1"]))
+        if re.fullmatch(r"/logos/[a-z]+\.png", path) and (HERE / path.lstrip("/")).is_file():
+            return self.send(200, (HERE / path.lstrip("/")).read_bytes(), "image/png")
         if path in ("/favicon.svg", "/favicon.ico"):
             return self.send(200, (HERE / "favicon.svg").read_bytes(), "image/svg+xml")
         if path == "/notifications":

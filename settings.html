@@ -213,7 +213,7 @@ let auto = false;
 let autoMinutes = 5;
 let autoIntervals = [5];
 
-const modelName = m => m.label.split(" · ").slice(1).join(" · ");
+const modelName = m => m.model_label;
 const toolTag = m => `<span class="tool">${esc(m.engine_label)}</span>`;
 
 function render() {
@@ -486,7 +486,7 @@ async function loadSettings() {
     byId = new Map(catalog.map(m => [m.id, m]));
     autoIntervals = body.auto_intervals;
     const picker = document.getElementById("people-account");
-    picker.innerHTML = body.accounts.map(a => `<option value="${esc(a.name)}">${esc(a.name)} · ${esc(a.login)}</option>`).join("");
+    picker.innerHTML = body.accounts.map(a => `<option value="${esc(a.name)}">${esc(a.name)} (${esc(a.login)})</option>`).join("");
     picker.hidden = body.accounts.length < 2;
     peopleAccount = peopleAccount || (body.accounts[0] || {}).name || "";
     accountsList = body.accounts;

@@ -75,7 +75,7 @@ function closeTile(tile) {
 
 async function openRun(run) {
   dismissed.delete(run.id);
-  const tile = makeTile(run.id, `${run.label} · ${run.engine}`);
+  const tile = makeTile(run.id, run.label);
   setState(tile, '', run.engine === 'claude' ? 'attached' : 'following the log');
   try {
     bind(tile, await window.desktop.attach(run.id, tile.term.cols, tile.term.rows));

@@ -124,7 +124,8 @@ def catalog():
     for engine, models in sources.items():
         for item in [*models(), *saved_variants(engine, models())]:
             entries.append({"id": f"{engine}:{item['model']}", "engine": engine, "engine_label": ENGINES[engine],
-                            "model": item["model"], "label": f"{ENGINES[engine]} · {item['label']}"})
+                            "model": item["model"], "model_label": item["label"],
+                            "label": f"{ENGINES[engine]} {item['label']}"})
     return entries
 
 
@@ -204,16 +205,30 @@ def label_for(reviewer_id):
     if entry:
         return entry["label"]
     engine, model = split(reviewer_id)
-    return f"{ENGINES[engine]} · {model}"
+    return f"{ENGINES[engine]} {model}"
+
+
+def model_label_for(reviewer_id):
+    """The model part of a reviewer's label, "Opus" for "Claude Code Opus"."""
+    entry = next((e for e in catalog() if e["id"] == reviewer_id), None)
+    return entry["model_label"] if entry else split(reviewer_id)[1]
+
+
+def logo_url(reviewer_id):
+    """Where the inbox serves the logo of a reviewer's engine, or None when there is none."""
+    engine = str(reviewer_id or "").partition(":")[0]
+    return f"/logos/{engine}.png" if engine and (HERE / "logos" / f"{engine}.png").is_file() else None
 
 
 def choices():
     """The enabled reviewers with labels, the default first."""
     settings = load_settings()
-    labels = {entry["id"]: entry["label"] for entry in catalog()}
+    entries = {entry["id"]: entry for entry in catalog()}
     ordered = [settings["default"], *[r for r in settings["enabled"] if r != settings["default"]]]
-    return {"default": settings["default"],
-            "enabled": [{"id": r, "label": labels.get(r, r)} for r in ordered if r in labels or r == settings["default"]]}
+    return {"default": settings["default"], "logos": {engine: logo_url(engine) for engine in ENGINES if logo_url(engine)},
+            "enabled": [{"id": r, "label": entries[r]["label"] if r in entries else r,
+                         "model": entries[r]["model_label"] if r in entries else r}
+                        for r in ordered if r in entries or r == settings["default"]]}
 
 
 def prompt_for(engine, mode_args, reviewer_id, pr_url):
@@ -258,7 +273,7 @@ def launch(reviewer_id, mode_args, pr_url, label, cwd, claude_env):
     log = RUNS_DIR / f"{run_id}.log"
     env = {**os.environ, "PR_REVIEW_ENGINE": engine}
     with open(log, "w") as out:
-        out.write(f"$ {engine} {model} · {label}\n\n")
+        out.write(f"$ {engine} {model} ({label})\n\n")
         out.flush()
         try:
             process = subprocess.Popen(args, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT,

@@ -275,7 +275,7 @@ TOOLS = r"""
     box.querySelectorAll("button, select").forEach(el => { el.hidden = !!run; });
     if (run) {
       const mins = Math.max(0, Math.round((Date.now() - new Date(run.started)) / 60000));
-      const what = `${RUNS[run.mode] || "The run"} by ${(run.label || "").replace(/ · /g, " ")}`;
+      const what = `${RUNS[run.mode] || "The run"} by ${run.label || ""}`;
       // The desktop app opens /agents as its Agents tab, which shows every run's terminal, Claude's included.
       const logs = navigator.userAgent.includes("Electron") ? '<a href="/agents" target="_blank">See what it is doing</a>'
         : run.log ? `<a href="/runs/${run.log}" target="_blank" rel="noopener">See what it is doing</a>` : "";
@@ -297,7 +297,7 @@ TOOLS = r"""
       const pick = (info.enabled.find(r => !taken.has(model(r.id))) || info.enabled[0] || {}).id;
       const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
       const short = box.classList.contains("in-side");
-      select.innerHTML = info.enabled.map(r => `<option value="${esc(r.id)}" title="${esc(r.label)}" ${r.id === pick ? "selected" : ""}>${esc(short ? r.label.split(" · ").pop() : r.label)}</option>`).join("");
+      select.innerHTML = info.enabled.map(r => `<option value="${esc(r.id)}" title="${esc(r.label)}" ${r.id === pick ? "selected" : ""}>${esc(short ? r.model : r.label)}</option>`).join("");
       select.title = "Who gives the second opinion";
       showLogo();
     }
@@ -442,25 +442,30 @@ CHAT_WIDGET = r"""
     #pr-chat .head strong { flex: 1; font-size: 14px; }
     #pr-chat select { font: inherit; font-size: 12px; max-width: 240px; background-color: var(--c-bg); color: var(--c-text);
       border: 1px solid var(--c-line); border-radius: 6px; padding: 2px 6px; cursor: pointer; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2393a0b0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 7px center; padding-right: 22px; }
+    #pr-chat select.with-logo { padding-left: 28px; background-size: 15px 15px, auto; background-position: left 7px center, right 7px center; }
+    #pr-chat .msg.bot .who img { width: 13px; height: 13px; border-radius: 3px; vertical-align: -2px; margin-right: 5px; }
     #pr-chat .icon { background: none; border: none; color: var(--c-muted); cursor: pointer; font-size: 12.5px; padding: 2px 4px; }
     #pr-chat .icon:hover { color: var(--c-text); }
     #pr-chat [data-close] { display: inline-flex; margin-left: 8px; padding-left: 12px; border-left: 1px solid var(--c-line); border-radius: 0; }
-    #pr-chat .log { flex: 1; overflow-y: auto; padding: 14px 12px; display: flex; flex-direction: column; gap: 12px; }
+    #pr-chat .log { flex: 1; overflow-y: auto; padding: 18px 18px; display: flex; flex-direction: column; gap: 22px; }
     #pr-chat .hello { color: var(--c-muted); font-size: 13px; margin: auto 8px; text-align: center; }
     #pr-chat .msg { max-width: 92%; overflow-wrap: anywhere; }
-    #pr-chat .msg.me { align-self: flex-end; background: var(--c-me); padding: 8px 12px; border-radius: 12px 12px 2px 12px; white-space: pre-wrap; }
+    #pr-chat .msg.me { align-self: flex-end; background: var(--c-me); padding: 10px 14px; border-radius: 12px 12px 2px 12px; white-space: pre-wrap; }
     #pr-chat .msg.me.queued { opacity: .6; border: 1px dashed var(--c-accent); }
     #pr-chat .msg.me .queued-tag { display: block; font-size: 11.5px; color: var(--c-muted); margin-top: 2px; }
     #pr-chat .msg.bot { align-self: flex-start; }
-    #pr-chat .msg.bot .who { color: var(--c-muted); font-size: 11.5px; margin-bottom: 2px; }
+    #pr-chat .msg.bot .who { color: var(--c-muted); font-size: 11.5px; margin-bottom: 8px; }
     #pr-chat .msg.bot .body > :first-child { margin-top: 0; } #pr-chat .msg.bot .body > :last-child { margin-bottom: 0; }
-    #pr-chat .msg.bot .body p, #pr-chat .msg.bot .body ul, #pr-chat .msg.bot .body ol { margin: 0 0 8px; }
+    #pr-chat .msg.bot .body { line-height: 1.6; }
+    #pr-chat .msg.bot .body p, #pr-chat .msg.bot .body ul, #pr-chat .msg.bot .body ol, #pr-chat .msg.bot pre { margin: 0 0 14px; }
+    #pr-chat .msg.bot .body li + li { margin-top: 6px; }
     #pr-chat .msg.bot .body ul, #pr-chat .msg.bot .body ol { padding-left: 20px; }
     #pr-chat .msg.bot code { font-size: 12.5px; background: var(--c-bg); border-radius: 4px; padding: 0 4px; }
-    #pr-chat .msg.bot pre { background: var(--c-bg); border: 1px solid var(--c-line); border-radius: 8px; padding: 8px 10px; overflow-x: auto; }
+    #pr-chat .msg.bot pre { background: var(--c-bg); border: 1px solid var(--c-line); border-radius: 8px; padding: 12px 14px; overflow-x: auto; line-height: 1.5; }
     #pr-chat .msg.bot pre code { padding: 0; background: none; }
     #pr-chat .msg.bot a { color: var(--c-accent); }
-    #pr-chat .msg.bot h1, #pr-chat .msg.bot h2, #pr-chat .msg.bot h3, #pr-chat .msg.bot h4 { font-size: 13.5px; margin: 10px 0 4px; }
+    #pr-chat .msg.bot h1, #pr-chat .msg.bot h2, #pr-chat .msg.bot h3, #pr-chat .msg.bot h4 { font-size: 13.5px; margin: 22px 0 8px; }
+    #pr-chat .msg.bot .body p:has(> strong:only-child) { margin-top: 22px; }
     #pr-chat .msg.failed .body { color: var(--c-bad); }
     #pr-chat .thinking { color: #e0a84a; font-size: 13px; }
     #pr-chat .foot { border-top: 1px solid var(--c-line); padding: 10px; display: flex; gap: 8px; align-items: flex-end; }
@@ -498,6 +503,15 @@ CHAT_WIDGET = r"""
   const input = root.querySelector("textarea");
   const send = root.querySelector(".send");
   const select = root.querySelector("select");
+  const LOGOS = __LOGOS__;
+  const logoFor = id => LOGOS[String(id || "").split(":")[0]];
+  const chevron = getComputedStyle(select).backgroundImage;
+  const showLogo = () => {
+    const logo = logoFor(select.value);
+    select.classList.toggle("with-logo", !!logo);
+    select.style.backgroundImage = logo ? `url("${logo}"), ${chevron}` : "";
+  };
+  select.addEventListener("change", showLogo);
   const errorBox = root.querySelector(".error");
   const OPEN_KEY = "pr-chat-open:" + NAME;
   const WIDTH_KEY = "pr-chat-width";
@@ -558,7 +572,7 @@ CHAT_WIDGET = r"""
     log.innerHTML = messages.length ? messages.map(m => {
       if (m.role === "user" && m.state === "queued") return `<div class="msg me queued">${esc(m.text)}<span class="queued-tag">Queued</span></div>`;
       if (m.role === "user") return `<div class="msg me">${esc(m.text)}</div>`;
-      const who = esc((m.label || "").replace(/ · /g, " ")) + (m.seconds ? `, answered in ${m.seconds}s` : "");
+      const who = (logoFor(m.reviewer) ? `<img src="${logoFor(m.reviewer)}" alt="">` : "") + esc(m.label || "") + (m.seconds ? `, answered in ${m.seconds}s` : "");
       const body = m.state === "pending" ? `<span class="thinking">Thinking… <span class="clock" data-at="${esc(m.at)}">${elapsed(m.at)}</span></span>`
         : m.state === "failed" ? esc(m.text) : markdown(m.text);
       return `<div class="msg bot ${m.state === "failed" ? "failed" : ""}"><div class="who">${who}</div><div class="body">${body}</div></div>`;
@@ -722,6 +736,7 @@ CHAT_WIDGET = r"""
 
   fetch("/api/reviewers?key=" + encodeURIComponent(KEY)).then(r => r.json()).then(info => {
     select.innerHTML = info.enabled.map(r => `<option value="${esc(r.id)}" ${r.id === info.default ? "selected" : ""}>${esc(r.label)}</option>`).join("");
+    showLogo();
   }).catch(error => console.error(error));
 
   if (!window.marked) {
@@ -776,6 +791,7 @@ LEAN = r"""
   article.finding:not(.waiting):not(.ignored) header h3 { cursor: pointer; }
   article.finding:not(.waiting):not(.ignored) header h3::after { content: "  ▾"; color: var(--muted, #98a39d); font-weight: 400; }
   article.finding.folded:not(.waiting):not(.ignored) header h3::after { content: "  ▸"; }
+  article.finding [data-expand] { display: none !important; }
 </style>
 <script>
 (function () {
@@ -809,6 +825,33 @@ LEAN = r"""
       setOpen(card, card.classList.contains("folded"));
     });
   });
+
+  // A BugBot or fixed card whose thread went quiet gets the same fold as every other card, with the thread's
+  // state ("resolved", "fixed in 1a2b3c4") as a tag, in place of the template's one-line "waiting" row.
+  function threadState(card) {
+    // Only touch the class when it's there: a no-op remove still writes the attribute and would wake the observer.
+    if (card.classList.contains("waiting")) card.classList.remove("waiting");
+    const quiet = card.querySelector("[data-expand]") && !card.querySelector("[data-expand]").hidden;
+    const label = quiet ? (card.querySelector("h3")?.dataset.waitLabel || "") : "";
+    const text = label === "BugBot" ? "" : label.charAt(0).toLowerCase() + label.slice(1);
+    const header = card.querySelector("header");
+    let tag = header.querySelector(".thread-state");
+    // The page was written while the thread was open; the live state replaces that tag.
+    header.querySelectorAll(".tag:not(.thread-state)").forEach(t => {
+      const stale = t.textContent.trim().toLowerCase() === "open" && text !== "";
+      if (t.hidden !== stale) t.hidden = stale;
+    });
+    const shown = [...header.querySelectorAll(".tag:not(.thread-state)")].map(t => t.textContent.trim().toLowerCase());
+    if (!text || shown.includes(text.toLowerCase())) return tag?.remove();
+    if (!tag) {
+      tag = Object.assign(document.createElement("span"), { className: "tag thread-state" });
+      (header.querySelector(".tag:last-of-type") || header.querySelector(".pill") || header.firstElementChild).after(tag);
+    }
+    if (tag.textContent !== text) tag.textContent = text;
+  }
+  cards.forEach(threadState);
+  new MutationObserver(changes => new Set(changes.map(c => c.target.closest("article.finding"))).forEach(card => card && threadState(card)))
+    .observe(wrap, { subtree: true, attributes: true, attributeFilter: ["class", "hidden", "data-wait-label"] });
 
   const background = ["start", "what", "architecture"].map(id => document.getElementById(id)).filter(Boolean);
   if (background.length) {
@@ -1202,7 +1245,7 @@ def review_info(repo, number):
         return {}
     reviewer = entry.get("reviewer")
     return {"at": entry.get("checked_at"), "reviewer": reviewer,
-            "label": reviewers.label_for(reviewer).split(" · ")[-1] if reviewer else None}
+            "label": reviewers.model_label_for(reviewer) if reviewer else None}
 
 
 def page_built(name):
@@ -1252,7 +1295,7 @@ def render(name):
         html, titled = re.subn(r"<title[^>]*>.*?</title>", lambda _: f"<title>{title}</title>", html, count=1, flags=re.S | re.I)
         if not titled:
             html = html.replace("</style>", f"</style><title>{title}</title>", 1)
-        tools = THEME + SUBTITLES + HEADER.replace("__REVIEWED__", json.dumps(review_info(*page))).replace("__LOGOS__", json.dumps(logos())) + LEAN + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key).replace("__LOGOS__", json.dumps(logos())) + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name)).replace("__PAGE_BUILT__", json.dumps(page_built(name)))
+        tools = THEME + SUBTITLES + HEADER.replace("__REVIEWED__", json.dumps(review_info(*page))).replace("__LOGOS__", json.dumps(logos())) + LEAN + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key).replace("__LOGOS__", json.dumps(logos())) + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__LOGOS__", json.dumps(logos())).replace("__NAME__", json.dumps(name)).replace("__PAGE_BUILT__", json.dumps(page_built(name)))
         end = html.lower().rfind("</body>")
         html = html[:end] + tools + html[end:] if end >= 0 else html + tools
     if html.lstrip()[:9].lower() == "<!doctype":

@@ -328,13 +328,13 @@ function compare(before, now) {
   for (const key of now.waiting) {
     if (!before.waiting.has(key)) {
       const pr = now.byKey.get(key);
-      notify('Review requested', `${pr.title} · ${pr.repository.name}#${pr.number}`, ORIGIN);
+      notify('Review requested', `${pr.title} (${pr.repository.name}#${pr.number})`, ORIGIN);
     }
   }
   for (const key of before.generating) {
     const pr = now.byKey.get(key);
     if (now.generating.has(key) || !pr) continue;
-    notify('Review ready', `${pr.title} · ${pr.repository.name}#${pr.number}`, pr.reviewUrl ? `${ORIGIN}${pr.reviewUrl}` : ORIGIN);
+    notify('Review ready', `${pr.title} (${pr.repository.name}#${pr.number})`, pr.reviewUrl ? `${ORIGIN}${pr.reviewUrl}` : ORIGIN);
   }
   for (const [url, reply] of now.replies) {
     if (!before.replies.has(url)) notify(`${reply.who} on ${reply.pr.repository.name}#${reply.pr.number}`, reply.text, `${ORIGIN}/notifications`);
@@ -343,7 +343,7 @@ function compare(before, now) {
     if (before.attention.has(item)) continue;
     const [key, what] = item.split('\u0000');
     const pr = now.byKey.get(key);
-    notify(`Your PR needs you: ${what}`, `${pr.title} · ${pr.repository.name}#${pr.number}`, ORIGIN);
+    notify(`Your PR needs you: ${what}`, `${pr.title} (${pr.repository.name}#${pr.number})`, ORIGIN);
   }
 }
 

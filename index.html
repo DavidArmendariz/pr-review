@@ -85,7 +85,7 @@
   .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .title a { color: var(--text); text-decoration: none; }
   .title a:hover { color: var(--accent); }
-  .meta { color: var(--muted); font-size: 12.5px; margin-top: 2px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .meta { color: var(--muted); font-size: 12.5px; margin-top: 2px; display: flex; gap: 6px 16px; flex-wrap: wrap; align-items: center; }
   .chip { background: var(--chip); border-radius: 999px; padding: 0 8px; font-size: 11.5px; }
   .add { color: var(--good); } .del { color: var(--bad); }
   .ci-failing { color: var(--bad); } .ci-running { color: var(--warn); } .ci-passing { color: var(--good); }
@@ -96,11 +96,13 @@
   .row.stacked .title { white-space: normal; }
   .row.stacked .actions { max-width: none; justify-content: flex-start; border-top: 1px solid var(--border); padding-top: 8px; }
   .row.stacked .actions .notes, .row.stacked .actions .push-right { margin-left: auto; }
-  .row.stacked .actions .notes { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
-  .row.stacked .actions .notes .sep { color: var(--muted); }
+  .row.stacked .actions .notes { display: inline-flex; align-items: center; gap: 14px; font-size: 13px; }
   .group { display: inline-flex; gap: 4px; align-items: center; }
   select { font: inherit; font-size: 12.5px; border: 1px solid var(--border); background: var(--card); color: var(--text);
-    border-radius: 6px; padding: 3px 6px; max-width: 190px; cursor: pointer; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2393a0b0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 7px center; padding-right: 24px; }
+    border-radius: 6px; padding: 3px 6px; max-width: 280px; field-sizing: content; cursor: pointer; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2393a0b0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 7px center; padding-right: 24px; }
+  select.with-logo { padding-left: 27px; background-image: var(--logo), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2393a0b0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-size: 14px 14px, auto; background-position: left 7px center, right 7px center; }
+  img.logo { width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin: 0 5px 0 4px; }
   .gen a { color: var(--accent); }
   .run { margin-top: 4px; }
   .run .gen { white-space: normal; }
@@ -185,24 +187,30 @@ let seenReplies = new Set();
 try { seenReplies = new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || "[]")); } catch (error) { console.error(error); }
 let reviewerChoices = { default: null, enabled: [] };
 const picked = {};
-const VERBS = { update: "Updating review", requests: "Going deeper", opinion: "Getting a second opinion" };
+// What a run is, as the subject of a sentence: "The second opinion by Claude Code Opus has been running for 5 minutes."
+const RUNS = { update: "The update", requests: "The deeper look", opinion: "The second opinion" };
+const minutes = n => `${n} ${n === 1 ? "minute" : "minutes"}`;
 const labelOf = id => (reviewerChoices.enabled.find(r => r.id === id) || {}).label || id;
+// A reviewer's engine logo ("claude" for "claude:opus"), from the files the server has.
+const logoUrl = id => (reviewerChoices.logos || {})[String(id || "").split(":")[0]];
+const logo = id => logoUrl(id) ? `<img class="logo" src="${esc(logoUrl(id))}" alt="">` : "";
+const logoStyle = id => logoUrl(id) ? ` class="with-logo" style="--logo: url('${esc(logoUrl(id))}')"` : "";
 
 function reviewerSelect(kind, pr, selected) {
   const options = reviewerChoices.enabled.map(r =>
-    `<option value="${esc(r.id)}" ${r.id === selected ? "selected" : ""}>${esc(r.label.split(" · ").pop())}</option>`).join("");
-  return `<select data-${kind}="${esc(pr.key)}" title="Who runs the review">${options}</select>`;
+    `<option value="${esc(r.id)}" ${r.id === selected ? "selected" : ""}>${esc(r.model)}</option>`).join("");
+  return `<select data-${kind}="${esc(pr.key)}" title="Who runs the review"${logoStyle(selected)}>${options}</select>`;
 }
 
 function runningLine(pr) {
   const run = pr.generating;
   const mins = Math.max(0, Math.round((Date.now() - new Date(run.started)) / 60000));
-  const verb = VERBS[run.mode] || (pr.reviewUrl ? "Rebuilding" : "Generating");
-  const who = run.label ? ` · ${esc(run.label)}` : "";
+  const what = RUNS[run.mode] || (pr.reviewUrl ? "The rebuild" : "The review");
+  const who = run.label ? ` by${logo(run.reviewer) || " "}${esc(run.label)}` : "";
   const follow = run.log
-    ? `<a href="/runs/${esc(run.log)}" target="_blank" rel="noopener">log</a>`
-    : `<code data-copy="claude attach ${esc(run.id)}" title="Click to copy">claude attach ${esc(run.id)}</code>`;
-  return `<span class="gen">${verb}… ${mins}m${who} · ${follow}</span>`;
+    ? `<a href="/runs/${esc(run.log)}" target="_blank" rel="noopener">See the log</a>`
+    : `<code data-copy="claude attach ${esc(run.id)}" title="Click to copy, to watch the run">claude attach ${esc(run.id)}</code>`;
+  return `<span class="gen">${what}${who} has been running for ${minutes(mins)}.</span> ${follow}`;
 }
 
 function reviewActions(pr) {
@@ -242,7 +250,7 @@ function row(pr) {
     const n = pr.commitsSinceReview;
     notes.push(`<span class="stale" title="Reviewed at ${esc((pr.reviewedCommit || "").slice(0, 7))}">${n} new commit${n === 1 ? "" : "s"} since review</span>`);
   }
-  if (pr.reviewer) status.push(`reviewed by ${esc(labelOf(pr.reviewer))}`);
+  if (pr.reviewer) status.push(`<span>reviewed by${logo(pr.reviewer) || " "}${esc(labelOf(pr.reviewer))}</span>`);
   return `<div class="row stacked ${pr.done ? "muted-row" : ""}${pr.youApproved ? " is-approved" : ""}">
     <div class="main">
       <div class="title"><a href="${esc(pr.url)}" target="_blank" rel="noopener">${esc(pr.title)}</a></div>
@@ -250,14 +258,14 @@ function row(pr) {
         <span>${esc(pr.repository.name)}#${pr.number}</span>
         <span><img class="author-face" src="https://github.com/${encodeURIComponent(pr.author.login)}.png?size=32" alt="" loading="lazy">${esc(pr.author.login)}</span>
         <span class="${waiting > 48 ? "old" : ""}">opened ${age(pr.createdAt)} ago</span>
-        ${status.join(" · ")}
+        ${status.join("")}
         ${pr.isDraft ? '<span class="chip">draft</span>' : ""}
       </div>
       ${pr.generating ? `<div class="run">${runningLine(pr)}</div>` : ""}
     </div>
     <div class="actions">
       ${reviewActions(pr)}
-      <span class="notes">${notes.join('<span class="sep">·</span>')}</span>
+      <span class="notes">${notes.join("")}</span>
       ${(pr.otherReviewers || []).length ? `<span class="reviewers"><span class="faces">${pr.otherReviewers.map(person => face(person, false, pr)).join("")}</span></span>` : ""}
       <button data-done="${esc(pr.key)}">${pr.done ? "Undo" : "Done"}</button>
     </div>
@@ -275,7 +283,7 @@ function repliesBlock() {
   if (!all.length) return '<div class="empty">No replies to your comments and no new comments on your PRs.</div>';
   const item = (r, isRead) => `<div class="row stacked reply ${isRead ? "muted-row" : ""}">
     <div class="main">
-      <div class="title"><strong>${esc(r.who)}</strong> ${r.conversation ? "commented on the PR" : r.started ? "commented on your PR" : "replied to you"} · <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.pr.title)}</a></div>
+      <div class="title"><strong>${esc(r.who)}</strong> ${r.conversation ? "commented on the PR" : r.started ? "commented on your PR" : "replied to you"} on <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.pr.title)}</a></div>
       <div class="reply-text">${esc(r.text)}</div>
       <div class="meta"><span>${esc(r.pr.repository.name)}#${r.pr.number}</span><span>${age(r.at)} ago</span>${r.path ? `<span>${esc(r.path.split("/").pop())}</span>` : ""}${r.count > 1 ? `<span>${r.count} new comments in this thread</span>` : ""}</div>
     </div>
@@ -296,7 +304,7 @@ function repliesBlock() {
 function explainerAction(pr) {
   if (pr.explaining) {
     const mins = Math.max(0, Math.round((Date.now() - new Date(pr.explaining.started)) / 60000));
-    return `<span class="gen">Building explainer… ${mins}m · <code data-copy="claude attach ${esc(pr.explaining.id)}" title="Click to copy, to watch the run">claude attach ${esc(pr.explaining.id)}</code></span>`;
+    return `<span class="gen">The explainer has been building for ${minutes(mins)}.</span> <code data-copy="claude attach ${esc(pr.explaining.id)}" title="Click to copy, to watch the run">claude attach ${esc(pr.explaining.id)}</code>`;
   }
   const note = flashes[pr.key] ? `<span class="flash">${esc(flashes[pr.key])}</span>` : "";
   if (pr.hasExplainer || !pr.canExplain) return note;
@@ -342,7 +350,7 @@ function mineRow(pr, acct) {
       <div class="meta">
         <span>${esc(pr.repository.name)}#${pr.number}</span>
         <span>updated ${age(pr.updatedAt)} ago</span>
-        ${facts.join(" · ")}
+        ${facts.join("")}
         ${pr.isDraft ? '<span class="chip">draft</span>' : ""}
       </div>
     </div>
@@ -425,7 +433,7 @@ function withStacks(list, render) {
     const members = list.filter(p => p.stack && p.stack.id === pr.stack.id)
       .sort((a, b) => b.stack.position - a.stack.position);
     rows += members.length < 2 ? render(pr)
-      : `<div class="stack-group"><div class="stack-head">Stack of ${members.length} · tip first</div>${members.map(render).join("")}</div>`;
+      : `<div class="stack-group"><div class="stack-head">Stack of ${members.length}, tip first</div>${members.map(render).join("")}</div>`;
   }
   return rows;
 }
@@ -590,6 +598,10 @@ document.addEventListener("click", async event => {
 document.addEventListener("change", event => {
   const select = event.target;
   if (select.dataset.reviewer) picked[select.dataset.reviewer] = select.value;
+  if (select.dataset.reviewer) {
+    select.classList.toggle("with-logo", !!logoUrl(select.value));
+    select.style.setProperty("--logo", logoUrl(select.value) ? `url('${logoUrl(select.value)}')` : "none");
+  }
 });
 // Reads the server's cached GitHub answers, which the desktop app (or Refresh) renews; showing the page re-reads them.
 setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
