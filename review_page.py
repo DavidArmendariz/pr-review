@@ -10,6 +10,7 @@ as requests/<id>; its outcome goes back as acks/<id>, which the page is watching
   Go deeper                          a background Claude session in the skill's requests mode
 """
 
+import base64
 import datetime
 import json
 import re
@@ -25,6 +26,7 @@ sys.path.insert(0, str(SKILL_DIR))
 import page_db  # noqa: E402
 import post_comment  # noqa: E402
 import review_config  # noqa: E402
+import reviewers  # noqa: E402
 
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 APPROVED_FILE = HERE / "state" / "approved.json"
@@ -191,6 +193,8 @@ TOOLS = r"""
     #inbox-tools.in-side { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 10px; margin: 26px 8px 0; }
     #inbox-tools.in-side select, #inbox-tools.in-side button { height: 38px; font-size: 14px; border-radius: 9px; padding: 0 14px; }
     #inbox-tools.in-side select { padding-right: 34px; background-position: right 12px center; }
+    #inbox-tools select.with-logo { padding-left: 38px; background-size: 18px 18px, auto;
+      background-position: left 12px center, right 12px center; }
     #inbox-tools.in-side .tools-title { display: block; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em;
       color: var(--muted, #98a39d); font-weight: 600; margin-bottom: 0; }
     #inbox-tools.in-side select, #inbox-tools.in-side button { width: 100%; }
@@ -211,9 +215,17 @@ TOOLS = r"""
 <script>
 (function () {
   const KEY = __KEY__;
+  const LOGOS = __LOGOS__;
   const box = document.getElementById("inbox-tools");
   const state = box.querySelector(".state");
   const select = box.querySelector("select");
+  const chevron = getComputedStyle(select).backgroundImage;
+  const showLogo = () => {
+    const logo = LOGOS[select.value.split(":")[0]];
+    select.classList.toggle("with-logo", !!logo);
+    select.style.backgroundImage = logo ? `url("${logo}"), ${chevron}` : "";
+  };
+  select.addEventListener("change", showLogo);
   const side = document.querySelector("nav.side");
   const title = document.querySelector("h1");
   if (side && getComputedStyle(side).display !== "none") { side.append(box); box.classList.add("in-side"); }
@@ -274,6 +286,7 @@ TOOLS = r"""
       const short = box.classList.contains("in-side");
       select.innerHTML = info.enabled.map(r => `<option value="${esc(r.id)}" title="${esc(r.label)}" ${r.id === pick ? "selected" : ""}>${esc(short ? r.label.split(" · ").pop() : r.label)}</option>`).join("");
       select.title = "Who gives the second opinion";
+      showLogo();
     }
     clearTimeout(timer);
     if (run) timer = setTimeout(refresh, 30000);
@@ -1065,6 +1078,8 @@ HEADER = r"""
 <style>
   .meta .author { display: inline-flex; align-items: center; gap: 6px; }
   .meta .author img { width: 20px; height: 20px; border-radius: 50%; background: rgba(255, 255, 255, .08); }
+  .meta .reviewed { display: inline-flex; align-items: center; gap: 6px; }
+  .meta .reviewed img { width: 16px; height: 16px; border-radius: 4px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .18); }
   .meta .added { color: #3fb950; } .meta .removed { color: #f85149; }
 </style>
 <script>
@@ -1075,14 +1090,20 @@ HEADER = r"""
   if (size) size.innerHTML = size.innerHTML.replace(/^(\s*)(\+[\d,]+)\s+([−-][\d,]+)/, '$1<span class="added">$2</span> <span class="removed">$3</span>');
   // "Reviewed 3h ago" from when the last run finished; the commit stays in the tooltip.
   const reviewed = document.querySelector(".meta .reviewed");
-  const at = __REVIEWED__;
+  const info = __REVIEWED__;
+  const LOGOS = __LOGOS__;
+  const at = info.at;
   if (reviewed && at) {
     const sha = reviewed.querySelector("code")?.textContent || "";
     reviewed.title = "Reviewed commit " + sha + " · " + new Date(at).toLocaleString();
     const ago = () => {
       const minutes = Math.round((Date.now() - Date.parse(at)) / 60000);
-      reviewed.textContent = "Reviewed " + (minutes < 1 ? "just now" : minutes < 60 ? minutes + "m ago"
+      const when = (minutes < 1 ? "just now" : minutes < 60 ? minutes + "m ago"
         : minutes < 1440 ? Math.round(minutes / 60) + "h ago" : Math.round(minutes / 1440) + "d ago");
+      const logo = LOGOS[String(info.reviewer || "").split(":")[0]];
+      reviewed.replaceChildren(info.label ? "Reviewed by" : "Reviewed");
+      if (info.label && logo) reviewed.append(Object.assign(document.createElement("img"), { src: logo, alt: "" }));
+      reviewed.append((info.label ? info.label + " · " : "") + when);
     };
     ago();
     setInterval(ago, 60000);
@@ -1132,11 +1153,21 @@ THEME = r"""
 """
 
 
-def reviewed_at(repo, number):
-    """When the last review run on this PR finished (the skill stamps checked_at), or None."""
+def logos():
+    """Each engine's logo as a data URI, keyed like a reviewer id's engine ("claude" for "claude:opus")."""
+    return {path.stem: "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode()
+            for path in sorted((HERE / "logos").glob("*.png"))}
+
+
+def review_info(repo, number):
+    """Who ran the last review on this PR and when it finished (the skill stamps checked_at)."""
     path = review_config.REVIEWS_DIR / "index.json"
     entry = json.loads(path.read_text()).get(f"{repo}#{number}") if path.is_file() else None
-    return entry.get("checked_at") if isinstance(entry, dict) else None
+    if not isinstance(entry, dict):
+        return {}
+    reviewer = entry.get("reviewer")
+    return {"at": entry.get("checked_at"), "reviewer": reviewer,
+            "label": reviewers.label_for(reviewer).split(" · ")[-1] if reviewer else None}
 
 
 def page_built(name):
@@ -1186,7 +1217,7 @@ def render(name):
         html, titled = re.subn(r"<title[^>]*>.*?</title>", lambda _: f"<title>{title}</title>", html, count=1, flags=re.S | re.I)
         if not titled:
             html = html.replace("</style>", f"</style><title>{title}</title>", 1)
-        tools = THEME + SUBTITLES + HEADER.replace("__REVIEWED__", json.dumps(reviewed_at(*page))) + LEAN + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key) + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name)).replace("__PAGE_BUILT__", json.dumps(page_built(name)))
+        tools = THEME + SUBTITLES + HEADER.replace("__REVIEWED__", json.dumps(review_info(*page))).replace("__LOGOS__", json.dumps(logos())) + LEAN + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key).replace("__LOGOS__", json.dumps(logos())) + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__NAME__", json.dumps(name)).replace("__PAGE_BUILT__", json.dumps(page_built(name)))
         end = html.lower().rfind("</body>")
         html = html[:end] + tools + html[end:] if end >= 0 else html + tools
     if html.lstrip()[:9].lower() == "<!doctype":
