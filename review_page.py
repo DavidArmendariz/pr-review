@@ -1293,6 +1293,45 @@ HEADER = r"""
   span.classList.add("author");
   span.replaceChildren("by", img, login);
 })();
+(() => {
+  // Older pages list the review facts separated by dots; rewrite them as sentences.
+  function footerSentences(html) {
+    if (!html.includes(" · ")) return null;
+    const parts = html.split(" · ").map(p => p.trim());
+    let sha = "", date = "", who = "", effort = "", update = "", tail = "";
+    const DATE = /^\d{1,2} [A-Z][a-z]{2} \d{4}$/;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      let m;
+      if ((m = part.match(/^Reviewed head (<code>[^<]+<\/code>)(?: → (Updated to .+))?$/))) { sha = m[1]; if (m[2]) update = m[2]; }
+      else if ((m = part.match(/^Updated to (<code>[^<]+<\/code>) on (.+)$/))) {
+        if (sha) update = part; else { sha = m[1]; date = m[2]; }
+      }
+      else if ((m = part.match(/^Reviewed by (.+)$/))) {
+        const model = parts[i + 1] || "";
+        const mm = model.match(/^(.+), (\w+)$/);
+        who = m[1] + " " + (mm ? mm[1] : model);
+        effort = mm ? mm[2] : "";
+        i++;
+      }
+      else if ((m = part.match(/^\/code-review (\w+)$/))) { who = "Claude Code's /code-review"; effort = m[1]; }
+      else if (DATE.test(part)) date = part;
+      else if (/^Nothing goes/.test(part)) tail = part;
+      else return null;
+    }
+    if (!sha || !who) return null;
+    let text = `${who} reviewed commit ${sha}${effort ? ` at ${effort} effort` : ""}${date ? ` on ${date}` : ""}.`;
+    if (update) {
+      const um = update.match(/^Updated to (<code>[^<]+<\/code>) on (.+?)( \(rebase, same patch\))?$/);
+      if (!um) return null;
+      text += ` It was updated to ${um[1]} on ${um[2]}${um[3] ? ", a rebase with the same patch" : ""}.`;
+    }
+    return text + (tail ? " " + tail : "");
+  }
+  const footer = document.querySelector("footer");
+  const text = footer && footerSentences(footer.innerHTML);
+  if (text) footer.innerHTML = text;
+})();
 </script>
 """
 
