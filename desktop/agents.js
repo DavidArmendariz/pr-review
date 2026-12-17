@@ -55,6 +55,9 @@ function makeTile(key, name) {
 function bind(tile, id) {
   tile.id = id;
   byTerminal.set(id, tile);
+  // The first fit usually lands before attach returns, when there was no id to resize.
+  tile.fit.fit();
+  window.desktop.resize(id, tile.term.cols, tile.term.rows);
   if (early.has(id)) {
     tile.term.write(early.get(id));
     early.delete(id);
