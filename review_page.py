@@ -1060,6 +1060,12 @@ CODE = r"""
     width: max-content; max-width: 320px; white-space: normal; text-align: left; padding: 6px 9px; border-radius: 7px; z-index: 20;
     background: var(--fg, #e6e9ee); color: var(--bg, #111418); font: 500 12.5px/1.4 var(--sans, -apple-system, sans-serif); pointer-events: none; }
   #pr-chat a.ref-num[data-tip]:hover::after { left: 0; transform: none; }
+  article.finding header .tag.status-resolved { color: var(--ok, #6fc285); border-color: var(--ok, #6fc285); }
+  article.finding header .tag[data-gh] { cursor: pointer; position: relative; }
+  article.finding header .tag[data-gh]:hover { filter: brightness(1.25); text-decoration: underline; }
+  article.finding header .tag[data-gh]:hover::after { content: attr(data-gh); position: absolute; bottom: calc(100% + 6px); left: 0;
+    width: max-content; padding: 6px 9px; border-radius: 7px; z-index: 20; background: var(--fg, #e6e9ee); color: var(--bg, #111418);
+    font: 500 12.5px/1.4 var(--sans, -apple-system, sans-serif); text-transform: none; letter-spacing: normal; pointer-events: none; }
   article.finding.ref-flash { animation: ref-flash 1.4s ease-out; }
   @keyframes ref-flash { 0%, 40% { box-shadow: 0 0 0 3px var(--accent, #6c9cf0); } 100% { box-shadow: 0 0 0 3px transparent; } }
   .hljs-keyword, .hljs-selector-tag, .hljs-meta .hljs-keyword { color: var(--hl-keyword); }
@@ -1157,11 +1163,30 @@ CODE = r"""
     });
   }
 
+  // "fixed in 1a2b3c4" opens that commit on GitHub, "resolved" opens the card's thread.
+  const threadLink = tag => tag.closest("article.finding")?.querySelector(".gh-thread .gh-head a[href]")?.href || "";
+  document.addEventListener("click", event => {
+    const tag = event.target.closest("article.finding header .tag[data-gh]");
+    if (!tag) return;
+    event.stopPropagation();
+    const sha = (tag.textContent.trim().match(/^fixed in ([0-9a-f]{7,40})$/i) || [])[1];
+    const url = sha && typeof REVIEW !== "undefined" ? `https://github.com/${REVIEW.repo}/commit/${sha}` : threadLink(tag);
+    if (url) window.open(url, "_blank", "noopener");
+  });
+
   let queued = false;
   function decorate() {
     queued = false;
     const map = numbered();
     if (map.size) document.querySelectorAll(".lean-summary .value, .verdict, article.finding header h3, #pr-chat .msg.bot .body").forEach(el => linkNumbers(el, map));
+    document.querySelectorAll("article.finding header .tag").forEach(tag => {
+      const text = tag.textContent.trim().toLowerCase();
+      const resolved = text === "resolved";
+      if (tag.classList.contains("status-resolved") !== resolved) tag.classList.toggle("status-resolved", resolved);
+      const sha = (text.match(/^fixed in ([0-9a-f]{7,40})$/) || [])[1];
+      const tip = sha ? `Open commit ${sha} on GitHub` : resolved && threadLink(tag) ? "Open the thread on GitHub" : "";
+      if ((tag.dataset.gh || "") !== tip) tip ? tag.dataset.gh = tip : delete tag.dataset.gh;
+    });
     if (window.hljs) colorCode(document.body);
   }
   const soon = () => { if (!queued) { queued = true; requestAnimationFrame(decorate); } };
