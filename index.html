@@ -36,6 +36,10 @@
   .awaiting { color: var(--warn); }
   .awaiting::before { content: "◷ "; }
   .stack-group { position: relative; margin-bottom: 10px; padding-left: 14px; border-left: 2px solid color-mix(in srgb, #4493f8 55%, var(--border)); }
+  .stack-link { position: relative; height: 16px; margin-top: -6px; display: flex; justify-content: center; align-items: center; z-index: 1; }
+  .stack-link span { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 999px; background: var(--bg);
+    border: 1px solid color-mix(in srgb, #4493f8 55%, var(--border)); color: color-mix(in srgb, #4493f8 80%, var(--text)); }
+  .stack-link svg { transform: rotate(-45deg); }
   .stack-group .stack-head { font-size: 12px; color: var(--muted); margin: 0 0 4px; }
   .row.is-approved { border-color: color-mix(in srgb, var(--good) 45%, var(--border));
     background: linear-gradient(260deg, color-mix(in srgb, var(--good) 18%, var(--card)) 0%, var(--card) 60%); }
@@ -106,6 +110,8 @@
   img.logo { width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin: 0 5px 0 4px; }
   .gen a { color: var(--accent); }
   .run { margin-top: 4px; }
+  .run a { color: var(--accent); text-decoration: none; }
+  .run a:hover { text-decoration: underline; }
   .run .gen { white-space: normal; }
   .muted-row { opacity: .6; }
   .reply-text { margin: 4px 0; color: var(--text); font-size: 13.5px; line-height: 1.45; white-space: normal; }
@@ -116,7 +122,7 @@
   .stale-line { color: var(--muted); font-size: 12.5px; margin: 6px 0 2px; display: inline-block; }
   .stale-line::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin-right: 7px; vertical-align: 1px; }
   .icon-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px;
-    padding: 0; border: none; border-radius: 7px; background: none; color: var(--muted); cursor: default; transition: background .12s, color .12s; }
+    padding: 0; border: none; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; transition: background .12s, color .12s; }
   .icon-btn + .icon-btn { margin-left: -8px; }
   .icon-btn:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
   .icon-btn:active { background: color-mix(in srgb, var(--text) 13%, transparent); }
@@ -425,6 +431,9 @@ async function askPeople(pr, button) {
   render();
 }
 
+// A chain between two PRs of one stack: each is built on the one below it.
+const STACK_LINK = '<div class="stack-link" aria-hidden="true"><span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></span></div>';
+
 // Rows in list order, with the PRs of one stack kept together in a group, tip first.
 function withStacks(list, render) {
   let rows = "";
@@ -436,7 +445,7 @@ function withStacks(list, render) {
     const members = list.filter(p => p.stack && p.stack.id === pr.stack.id)
       .sort((a, b) => b.stack.position - a.stack.position);
     rows += members.length < 2 ? render(pr)
-      : `<div class="stack-group"><div class="stack-head">Stack of ${members.length}, tip first</div>${members.map(render).join("")}</div>`;
+      : `<div class="stack-group"><div class="stack-head">Stack of ${members.length}, tip first</div>${members.map(render).join(STACK_LINK)}</div>`;
   }
   return rows;
 }

@@ -171,8 +171,9 @@ and the code on master:
   models, public API and schema for this, not only the files the PR touches. Test it:
   could I follow the findings with only this section in my head? If a
   finding needs a concept (a place, a state, a pool, an IOU account), it belongs here.
-- **Worked example:** one concrete scenario with real-looking numbers (dollars, counts),
-  shown as a small table of the records or balances before and after the PR's code runs.
+- **Worked example (always, on every page):** one concrete scenario with real-looking numbers
+  (dollars, counts), shown as a small table of the records or balances before and after the PR's
+  code runs. Even a refactor or a config change gets one: show what a caller sees before and after.
   Reuse the same numbers in the findings' examples so I only learn one story.
 - **Bigger picture:** the effort this PR is one step of, in 2-3 sentences: what the team
   is building and why (the business reason), what already shipped (PR numbers and titles),
@@ -257,8 +258,10 @@ the reference page must not contain any real repo, PR, person, ticket, code or l
 
 **Page sections, in order:**
 
-**How the page is read.** The inbox shows a summary at the top (your `summary`, the
-verdict's first sentence and the open findings), folds Start here, What it does and the
+**How the page is read.** The inbox shows The bigger picture first (the one `<p>` right after
+Start here's "The bigger picture" `<h3>`), then a summary (your `summary`, the
+verdict's first sentence and the open findings), moves Start here's concepts table (its first
+table, before the example) into a Glossary in the sidebar, folds Start here, What this PR changes and the
 diagram into one "Background" line, shows each finding as one line until clicked, and hides
 groups with no findings. So the reader sees the title of every finding first and opens only
 what they need: each title must say the problem on its own, in plain words, in at most 12
@@ -267,14 +270,14 @@ first sentence must stand alone.
 
 **Writing rules for the whole page** (they override anything below that conflicts):
 - **Short.** Less is better: if a sentence doesn't change what I'd do, cut it. Budgets:
-  Start here ≤200 words plus at most 2 snippets, and its table only when a finding needs the terms; What it does ≤3
+  Start here ≤200 words plus at most 2 snippets, and its table only when a finding needs the terms; What this PR changes ≤3
   Fix bullets; each In plain words box 3 bullets (**What happens**, **Fix**, **Breaks
   anything today?**) of ≤25 words, plus an **Example** bullet only when the problem can't
   be understood without one; verdict ≤2 sentences, the first one a complete answer.
 - **No em dashes** ("—") anywhere: the page, the video, the Post to PR drafts and the review
   box. Use a comma, a colon or a full stop.
 - **Don't repeat.** Say each thing once: a point in the verdict isn't restated in the
-  summary, a finding's detail isn't repeated in What it does.
+  summary, a finding's detail isn't repeated in What this PR changes.
 - **No code words outside Technical detail.** The one exception is Start here's snippets
   (below), which show the code a name stands for. Outside them, the folded Technical detail, the Post
   to PR drafts and the review box (those go to developers), never write class, method,
@@ -289,7 +292,7 @@ first sentence must stand alone.
    ticket and the diff. No verdict here: context comes first.
    **Sidebar:** wrap the page in `<div class="layout">` with a `<nav class="side">` before
    `.wrap`: PR, Diff and ticket links, then "On this page" links to each `<h2 id>`
-   (Start here, What it does, Architecture, each findings group with its count, Dropped,
+   (Start here, What this PR changes, Architecture, each findings group with its count, Dropped,
    Verdict). It sticks on the left at 1180px and wider and hides below that, where the
    header links remain. Copy the markup and the `.layout`/`.side` CSS from `reference-page.html`.
 2. **Start here** (`<h2 id="start">`, `<section class="start">`): the zero-context primer
@@ -297,15 +300,15 @@ first sentence must stand alone.
    before this one and where this one fits, from step 3. Then one short paragraph on what the subsystem is, how its
    records are stored and how a record is written and undone (business terms, no code
    names); a small table of the concepts the findings use (e.g. the accounts money moves
-   between, each with a one-line meaning); then the **Example used on this page** as a
+   between, each with a one-line meaning); then the **Example used on this page** (required on every page) as a
    table of balances or records before → after. It replaces a separate Background and
    Key terms list.
-   Then **How it works today in code**: 1 or 2 snippets of at most 10 lines each from the
+   Then **The code before this PR**: 1 or 2 snippets of at most 10 lines each from the
    base branch, the entry point and the piece the PR changes, each after one plain sentence
    saying what it does and linked as `path:line`. Pick the code that makes the rest of the
    page click, not the diff (that's in the findings). Each term the snippets show gets its
    plain name from the table, so the page's plain words map back to code.
-3. **What it does:** Problem (1-2 sentences), Fix (≤3 bullets), Watch out for (deploy
+3. **What this PR changes** (`<h2 id="what">`): Problem (1-2 sentences), Fix (≤3 bullets), Watch out for (deploy
    order, stacked PRs, flags; omit if none). Plain words; file paths belong in the
    findings' Technical detail.
 4. **Architecture diagram:** inline SVG, before → after, of the parts this PR touches:
@@ -643,7 +646,7 @@ commit. Never delete a card.
 5. **Update the rest of the page:**
    - `REVIEW.commit` and `REVIEW.branch` in the config block, the header "Reviewed at"
      (`<sha7 OLD> → <sha7 NEW>`), and the footer ("Updated to <sha7> on <date>").
-   - What it does: one line on what the new commits changed, if it matters.
+   - What this PR changes: one line on what the new commits changed, if it matters.
    - The diagram markers: grey out fixed findings, add markers for new High/Medium ones.
    - Verdict and review box: count only open, non-ignored findings, and lead with the
      change, e.g. "2 fixed, 1 still blocking (1), 1 new". Set `data-blocking` again.

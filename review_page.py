@@ -272,7 +272,7 @@ TOOLS = r"""
   function show(info) {
     const run = info.generating;
     box.hidden = false;
-    box.querySelectorAll("button, select").forEach(el => { el.hidden = !!run; });
+    box.querySelectorAll("button[data-mode], select").forEach(el => { el.hidden = !!run; });
     if (run) {
       const mins = Math.max(0, Math.round((Date.now() - new Date(run.started)) / 60000));
       const what = `${RUNS[run.mode] || "The run"} by ${run.label || ""}`;
@@ -863,6 +863,9 @@ LEAN = r"""
   a.back-to-inbox:hover { border-color: var(--accent, #6cc4ad); color: var(--accent, #6cc4ad); }
   .lean-summary { border: 1px solid var(--line, #2c3330); background: var(--surface, #1a1e1c); border-radius: 12px;
     padding: 16px 18px; margin: 18px 0 8px; display: grid; gap: 12px; }
+  .bigger-picture { margin: 18px 0 0; }
+  .bigger-picture .label { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #98a39d); font-weight: 600; margin-bottom: 6px; }
+  .bigger-picture p { margin: 0; font-size: 15px; line-height: 1.6; }
   .lean-summary .row { display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: baseline; }
   .lean-summary .label { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #98a39d); font-weight: 600; }
   .lean-summary .value { font-size: 15px; line-height: 1.5; }
@@ -956,7 +959,7 @@ LEAN = r"""
   if (background.length) {
     const details = document.createElement("details");
     details.className = "lean-background";
-    details.innerHTML = '<summary>Background<span class="hint">what the code does, the diagram, the terms</span></summary>';
+    details.innerHTML = '<summary>Background<span class="hint">a worked example, the code before this PR, the diagram</span></summary>';
     const first = background[0];
     const stopIds = new Set(["start", "what", "architecture"]);
     first.before(details);
@@ -1038,12 +1041,33 @@ LEAN = r"""
   }).join("") + (open.length > 3 ? `<li class="none">and ${open.length - 3} more below</li>` : "");
   const box = document.createElement("section");
   box.className = "lean-summary " + outcome;
-  box.innerHTML = (summaryText ? `<div class="row"><span class="label">What it does</span><span class="value">${esc(summaryText)}</span></div>` : "")
+  box.innerHTML = (summaryText ? `<div class="row"><span class="label">This PR</span><span class="value">${esc(summaryText)}</span></div>` : "")
     + (verdictBox ? `<div class="row"><span class="label">Verdict</span><span class="value"><span class="verdict-word">${esc(word)}.</span> ${esc(firstSentence)}</span></div>` : "")
     + `<div class="row"><span class="label">Needs you</span><span class="value">${open.length ? `<ul>${needs}</ul>`
       : '<span class="none">Nothing open. <a href="#verdict">Review it below</a>.</span>'}</span></div>`;
   const anchor = document.querySelector("section.video") || wrap.querySelector(".links")?.nextElementSibling || wrap.querySelector("h2");
   anchor ? anchor.before(box) : wrap.prepend(box);
+  // Older pages' headings, renamed so each says whose state it shows: the code before the PR, or the PR's change.
+  document.querySelectorAll("section.start h3").forEach(h => { if (/^how it works today in code$/i.test(h.textContent.trim())) h.textContent = "The code before this PR"; });
+  document.querySelectorAll('h2#what, nav.side a[href="#what"]').forEach(el => {
+    const text = [...el.childNodes].find(n => n.nodeType === 3 && /what it does/i.test(n.data));
+    if (text) text.data = text.data.replace(/what it does/i, "What this PR changes");
+  });
+  // The effort this PR is one step of comes first: it's the context the verdict and findings assume.
+  const bigHead = [...document.querySelectorAll("section.start h3")].find(h => /bigger picture/i.test(h.textContent));
+  const bigText = bigHead?.nextElementSibling;
+  if (bigText?.tagName === "P") {
+    const big = document.createElement("section");
+    big.className = "bigger-picture";
+    big.innerHTML = '<div class="label">The bigger picture</div>';
+    big.append(bigText);
+    bigHead.remove();
+    box.before(big);
+  }
+  // Top to bottom: the bigger picture, the folded background, the video, then the verdict and what needs you.
+  const sections = [document.querySelector(".bigger-picture"), document.querySelector("details.lean-background"),
+    document.querySelector("section.video"), box].filter(Boolean);
+  sections.slice(1).forEach((el, i) => sections[i].after(el));
 })();
 </script>
 """
@@ -1066,6 +1090,42 @@ CODE = r"""
   article.finding header .tag[data-gh]:hover::after { content: attr(data-gh); position: absolute; bottom: calc(100% + 6px); left: 0;
     width: max-content; padding: 6px 9px; border-radius: 7px; z-index: 20; background: var(--fg, #e6e9ee); color: var(--bg, #111418);
     font: 500 12.5px/1.4 var(--sans, -apple-system, sans-serif); text-transform: none; letter-spacing: normal; pointer-events: none; }
+  /* A finding's parts look like what they are: plain words to read (blue), a comment you send to GitHub (violet). */
+  article.finding .field.plain { background: color-mix(in srgb, var(--accent, #6c9cf0) 9%, var(--surface, #1a1e24)); border-left: 3px solid var(--accent, #6c9cf0);
+    border-radius: 0 8px 8px 0; padding: 12px 14px; }
+  article.finding .field.plain > b { display: flex; align-items: center; gap: 7px; color: var(--accent, #6c9cf0); }
+  article.finding .field.plain > b::before, article.finding .post > label::before, .review-box > label::before { content: ""; width: 14px; height: 14px; flex: none; background: currentColor;
+    -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+  article.finding .field.plain > b::before { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5'/%3E%3Cpath d='M9 18h6'/%3E%3Cpath d='M10 22h4'/%3E%3C/svg%3E"); }
+  article.finding .post, .review-box { margin-top: 16px; padding: 12px 14px 14px; border: 1px solid color-mix(in srgb, var(--violet, #a371f7) 45%, var(--line, #2a3039));
+    border-radius: 10px; background: color-mix(in srgb, var(--violet, #a371f7) 7%, var(--surface, #1a1e24)); }
+  article.finding .post > label, .review-box > label { display: flex; align-items: center; gap: 7px; color: var(--violet, #a371f7); }
+  article.finding .post > label::before, .review-box > label::before { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4'/%3E%3Cpath d='M9 18c-4.51 2-5-2-7-2'/%3E%3C/svg%3E"); }
+  article.finding .post textarea, .review-box textarea { background: var(--bg, #111418); border-color: color-mix(in srgb, var(--violet, #a371f7) 35%, var(--line, #2a3039));
+    font: 14px/1.55 var(--sans, -apple-system, sans-serif); padding: 10px 12px; }
+  article.finding .post textarea:focus-visible, .review-box textarea:focus-visible { outline-color: var(--violet, #a371f7); }
+  /* GitHub's comment box: a rendered preview first, the raw Markdown one click away. */
+  .md-tabs { display: flex; gap: 2px; margin: 0 0 8px; }
+  .md-tabs button { font: 500 12.5px var(--sans, -apple-system, sans-serif); padding: 4px 10px; border-radius: 6px; border: 1px solid transparent;
+    background: none; color: var(--muted, #93a0b0); cursor: pointer; }
+  .md-tabs button:hover { color: var(--fg, #e6e9ee); }
+  .md-tabs button.on { background: var(--bg, #111418); border-color: color-mix(in srgb, var(--violet, #a371f7) 35%, var(--line, #2a3039)); color: var(--fg, #e6e9ee); }
+  .md-preview { background: var(--bg, #111418); border: 1px solid color-mix(in srgb, var(--violet, #a371f7) 35%, var(--line, #2a3039)); border-radius: 8px;
+    padding: 10px 14px; font: 14px/1.6 var(--sans, -apple-system, sans-serif); color: var(--fg, #e6e9ee); min-height: 3lh; overflow-wrap: anywhere; }
+  .md-preview[hidden] { display: none; }
+  .md-preview p, .md-preview li { max-width: none; }
+  .md-preview > :first-child { margin-top: 0; }
+  .md-preview > :last-child { margin-bottom: 0; }
+  .md-preview code { background: var(--code-bg, #20252d); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  .md-preview pre { background: var(--code-bg, #20252d); padding: 10px 12px; border-radius: 6px; overflow-x: auto; }
+  .md-preview pre code { background: none; padding: 0; }
+  .md-preview .empty { color: var(--muted, #93a0b0); }
+  /* Text boxes are as tall as their text, so nothing needs resizing by hand. */
+  textarea:not(#pr-chat textarea) { field-sizing: content; height: auto; min-height: 3lh; max-height: none; resize: none; overflow: hidden; }
+  .code-when { font-size: 12.5px; font-weight: 600; margin: 10px 0 -2px; }
+  .code-when.before { color: var(--muted, #98a39d); }
+  .code-when.after { color: var(--ok, #6fc285); }
+  .code-when.fix { color: var(--accent, #6c9cf0); }
   article.finding.ref-flash { animation: ref-flash 1.4s ease-out; }
   @keyframes ref-flash { 0%, 40% { box-shadow: 0 0 0 3px var(--accent, #6c9cf0); } 100% { box-shadow: 0 0 0 3px transparent; } }
   .hljs-keyword, .hljs-selector-tag, .hljs-meta .hljs-keyword { color: var(--hl-keyword); }
@@ -1153,7 +1213,7 @@ CODE = r"""
     root.querySelectorAll("pre:not([data-hl])").forEach(pre => {
       pre.dataset.hl = "1";
       const code = pre.querySelector("code") || pre;
-      colorBlock(code, (code.className.match(/language-([\w+-]+)/) || [])[1]);
+      colorBlock(code, (code.className.match(/language-([\w+-]+)/) || [])[1] || pre.dataset.lang);
     });
     root.querySelectorAll(".gh-hunk-code:not([data-hl])").forEach(block => {
       block.dataset.hl = "1";
@@ -1174,6 +1234,75 @@ CODE = r"""
     if (url) window.open(url, "_blank", "noopener");
   });
 
+  // Every snippet says whose code it is, from the commit its file link points at: Start here links the
+  // base branch (before this PR), the rest link the reviewed commit (with this PR).
+  const shaOf = a => ((a?.getAttribute("href") || "").match(/\/blob\/([0-9a-f]{7,40})\//) || [])[1];
+  function labelSnippets() {
+    const base = new Set([...document.querySelectorAll("section.start a.path")].map(shaOf).filter(Boolean));
+    const head = typeof REVIEW !== "undefined" ? REVIEW.commit : "";
+    document.querySelectorAll("pre:not([data-when])").forEach(pre => {
+      pre.dataset.when = "";
+      if (pre.closest("#pr-chat, .gh-thread, .md-preview")) return;
+      let link = null;
+      for (let el = pre.previousElementSibling, i = 0; el && i < 3 && !link; el = el.previousElementSibling, i++) {
+        if (el.tagName === "PRE") break;
+        link = el.matches("a.path") ? el : el.querySelector("a.path:last-of-type");
+      }
+      const sha = shaOf(link);
+      const nearest = link || [...(pre.closest("article, section, details") || document).querySelectorAll("a.path")]
+        .filter(a => a.compareDocumentPosition(pre) & Node.DOCUMENT_POSITION_FOLLOWING).pop();
+      const ext = (nearest?.textContent.match(/\.(\w+)(?::\d+)?\s*$/) || [])[1];
+      if (ext) pre.dataset.lang = ext;
+      if (!sha) {
+        let el = pre.previousElementSibling;
+        while (el && !/^possible fix$/i.test(el.textContent.trim())) el = el.previousElementSibling;
+        if (!el) return;
+        const label = Object.assign(document.createElement("div"), { className: "code-when fix", textContent: "Suggested fix, not in this PR" });
+        pre.dataset.when = "fix";
+        return pre.before(label);
+      }
+      const before = base.has(sha) && sha !== head;
+      const label = document.createElement("div");
+      label.className = "code-when " + (before ? "before" : "after");
+      label.textContent = before ? "Before this PR" : `With this PR, at commit ${sha.slice(0, 7)}`;
+      pre.dataset.when = before ? "before" : "after";
+      pre.before(label);
+    });
+  }
+
+  // Comment boxes open on a preview of what GitHub will show; Write shows the Markdown.
+  function previewTabs() {
+    document.querySelectorAll("article.finding .post textarea, .review-box textarea").forEach(area => {
+      if (area.dataset.md) return;
+      area.dataset.md = "1";
+      const tabs = document.createElement("div");
+      tabs.className = "md-tabs";
+      tabs.innerHTML = '<button type="button" data-tab="preview">Preview</button><button type="button" data-tab="write">Write</button>';
+      const view = document.createElement("div");
+      view.className = "md-preview";
+      area.before(tabs, view);
+      let shown = null;
+      const paint = () => {
+        if (!area.hidden || shown === area.value) return;
+        const html = window.prChat?.markdown(area.value);
+        if (html == null) return;
+        view.innerHTML = area.value.trim() ? html : '<p class="empty">Nothing to preview yet.</p>';
+        shown = area.value;
+      };
+      const show = tab => {
+        const preview = tab === "preview";
+        area.hidden = preview;
+        view.hidden = !preview;
+        tabs.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+        if (preview) { shown = null; paint(); } else area.focus();
+      };
+      tabs.addEventListener("click", event => { const b = event.target.closest("[data-tab]"); if (b) show(b.dataset.tab); });
+      // The chat rewrites drafts in place, and the renderer loads after the page: repaint when either changes.
+      setInterval(paint, 1000);
+      show("preview");
+    });
+  }
+
   let queued = false;
   function decorate() {
     queued = false;
@@ -1187,6 +1316,8 @@ CODE = r"""
       const tip = sha ? `Open commit ${sha} on GitHub` : resolved && threadLink(tag) ? "Open the thread on GitHub" : "";
       if ((tag.dataset.gh || "") !== tip) tip ? tag.dataset.gh = tip : delete tag.dataset.gh;
     });
+    previewTabs();
+    labelSnippets();
     if (window.hljs) colorCode(document.body);
   }
   const soon = () => { if (!queued) { queued = true; requestAnimationFrame(decorate); } };
@@ -1198,6 +1329,90 @@ CODE = r"""
     document.head.append(script);
   }
   soon();
+})();
+</script>
+"""
+
+
+SIDEBAR = r"""
+<style>
+  nav.side a:not([hidden]) { display: flex; align-items: center; gap: 10px; }
+  /* The sticky sidebar scrolls on its own once an open glossary makes it taller than the window. */
+  @media (min-width: 1180px) { nav.side { max-height: calc(100vh - 48px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; } }
+  nav.side a svg, #inbox-tools button svg { flex: none; width: 16px; height: 16px; color: var(--muted, #98a39d); }
+  nav.side a:hover svg { color: currentColor; }
+  #inbox-tools button:not([hidden]) { display: inline-flex; align-items: center; gap: 8px; }
+  #inbox-tools.in-side button:not([hidden]) { display: flex; gap: 10px; }
+  #inbox-tools button.primary svg { color: currentColor; }
+  #inbox-tools .glossary { border: 1px solid var(--line, #2c3330); border-radius: 9px; background: var(--surface, #1a1e1c);
+    padding: 10px 12px; max-height: 50vh; overflow-y: auto; }
+  #inbox-tools .glossary dt { font-weight: 600; font-size: 13px; color: var(--fg, #e4e8e5); }
+  #inbox-tools .glossary dd { margin: 2px 0 10px; font-size: 12.5px; line-height: 1.45; color: var(--muted, #98a39d); }
+  #inbox-tools .glossary dd:last-child { margin-bottom: 0; }
+  #inbox-tools button[data-glossary][aria-expanded="true"] { border-color: var(--accent, #6cc4ad); }
+</style>
+<script>
+(function () {
+  const svg = path => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+  const ICONS = {
+    pr: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M6 9v12"/>',
+    diff: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M9 10h6"/><path d="M12 13V7"/><path d="M9 17h6"/>',
+    ticket: '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/>',
+    video: '<circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4Z"/>',
+    start: '<circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36Z"/>',
+    what: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+    architecture: '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>',
+    bugbot: '<path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3 3 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/>',
+    new: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    people: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    dropped: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/>',
+    verdict: '<path d="m14 13-7.5 7.5a2.12 2.12 0 0 1-3-3L11 10"/><path d="m16 16 6-6"/><path d="m8 8 6-6"/><path d="m9 7 8 8"/><path d="m21 11-8-8"/>',
+    opinion: '<path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/>',
+    demo: '<path d="m16 13 5.22 3.48a.5.5 0 0 0 .78-.42V7.87a.5.5 0 0 0-.75-.43L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
+    rebuild: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+    glossary: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+  };
+  const kindOf = href => /\/pull\/\d+\/files/.test(href) ? "diff" : /\/pull\/\d+\/?$/.test(href) ? "pr"
+    : /linear\.app|atlassian|jira/.test(href) ? "ticket" : (href.match(/^#(\w+)/) || [])[1];
+  document.querySelectorAll("nav.side > a").forEach(a => {
+    const kind = kindOf(a.getAttribute("href") || "");
+    if (ICONS[kind] && !a.querySelector("svg")) a.insertAdjacentHTML("afterbegin", svg(ICONS[kind]));
+  });
+  // The page reads background first, then the video: the sidebar follows.
+  const videoLink = document.querySelector('nav.side a[href="#video"]');
+  const startLink = document.querySelector('nav.side a[href="#start"]');
+  if (videoLink && startLink && videoLink.compareDocumentPosition(startLink) & Node.DOCUMENT_POSITION_FOLLOWING) startLink.after(videoLink);
+  const tools = document.getElementById("inbox-tools");
+  if (!tools) return;
+  tools.querySelectorAll("button[data-mode]").forEach(b => {
+    if (ICONS[b.dataset.mode] && !b.querySelector("svg")) b.insertAdjacentHTML("afterbegin", svg(ICONS[b.dataset.mode]));
+  });
+
+  // The concepts table from Start here: the first table before its worked example, as a glossary in the sidebar.
+  const start = document.querySelector("section.start");
+  let table = null;
+  for (const el of start ? start.children : []) {
+    if (el.tagName === "H3" && /example/i.test(el.textContent)) break;
+    if (el.querySelector?.("table") || el.tagName === "TABLE") { table = el; break; }
+  }
+  const rows = table ? [...table.querySelectorAll("tr")].filter(tr => tr.querySelectorAll("td").length >= 2) : [];
+  if (!rows.length) return;
+  const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const button = document.createElement("button");
+  button.type = "button";
+  button.dataset.glossary = "";
+  button.setAttribute("aria-expanded", "false");
+  button.innerHTML = svg(ICONS.glossary) + "Glossary";
+  const panel = document.createElement("dl");
+  panel.className = "glossary";
+  panel.hidden = true;
+  panel.innerHTML = rows.map(tr => { const [term, meaning] = tr.querySelectorAll("td"); return `<dt>${term.innerHTML}</dt><dd>${meaning.innerHTML}</dd>`; }).join("");
+  tools.append(button, panel);
+  table.remove();
+  button.addEventListener("click", () => {
+    panel.hidden = !panel.hidden;
+    button.setAttribute("aria-expanded", String(!panel.hidden));
+  });
 })();
 </script>
 """
@@ -1502,7 +1717,7 @@ THEME = r"""
     --core: #e3ecf8; --core-line: #4a6fa5; --new: #e3ecfb; --new-line: #2f6fde; --host: #eef1f5;
     --high: #c8352b; --high-bg: #fbe9e7; --med: #b8740b; --med-bg: #fdf1dc; --low: #5f6b7a; --low-bg: #eef1f5;
     --ok: #3c7a4a;
-    --hl-keyword: #cf222e; --hl-string: #0a3069; --hl-number: #0550ae; --hl-comment: #6e7781; --hl-title: #8250df; --hl-type: #953800;
+    --hl-keyword: #cf222e; --hl-string: #0a3069; --hl-number: #0550ae; --hl-comment: #6e7781; --hl-title: #8250df; --hl-type: #953800; --violet: #8250df;
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
   }
   @media (prefers-color-scheme: dark) { :root:root:root:not([data-theme="light"]) {
@@ -1511,14 +1726,14 @@ THEME = r"""
     --core: #1d2a3d; --core-line: #7fa3d9; --new: #16283f; --new-line: #6c9cf0; --host: #222831;
     --high: #f0706a; --high-bg: #3a2020; --med: #e0a84a; --med-bg: #352a16; --low: #a3adba; --low-bg: #242a33;
     --ok: #6fc285;
-    --hl-keyword: #ff7b72; --hl-string: #a5d6ff; --hl-number: #79c0ff; --hl-comment: #8b949e; --hl-title: #d2a8ff; --hl-type: #ffa657; } }
+    --hl-keyword: #ff7b72; --hl-string: #a5d6ff; --hl-number: #79c0ff; --hl-comment: #8b949e; --hl-title: #d2a8ff; --hl-type: #ffa657; --violet: #a371f7; } }
   :root:root:root[data-theme="dark"] {
     --bg: #111418; --surface: #1a1e24; --fg: #e6e9ee; --muted: #93a0b0; --line: #2a3039;
     --accent: #6c9cf0; --code-bg: #20252d;
     --core: #1d2a3d; --core-line: #7fa3d9; --new: #16283f; --new-line: #6c9cf0; --host: #222831;
     --high: #f0706a; --high-bg: #3a2020; --med: #e0a84a; --med-bg: #352a16; --low: #a3adba; --low-bg: #242a33;
     --ok: #6fc285;
-    --hl-keyword: #ff7b72; --hl-string: #a5d6ff; --hl-number: #79c0ff; --hl-comment: #8b949e; --hl-title: #d2a8ff; --hl-type: #ffa657; }
+    --hl-keyword: #ff7b72; --hl-string: #a5d6ff; --hl-number: #79c0ff; --hl-comment: #8b949e; --hl-title: #d2a8ff; --hl-type: #ffa657; --violet: #a371f7; }
   /* A fixed card's tag already names the commit; older pages also put it before the title. */
   article.finding.waiting[data-status="fixed"] header h3::before { content: none; }
   article.finding.waiting header .pill, article.finding.folded header .pill { display: inline; margin-right: 8px; }
@@ -1592,7 +1807,7 @@ def render(name):
         html, titled = re.subn(r"<title[^>]*>.*?</title>", lambda _: f"<title>{title}</title>", html, count=1, flags=re.S | re.I)
         if not titled:
             html = html.replace("</style>", f"</style><title>{title}</title>", 1)
-        tools = THEME + SUBTITLES + HEADER.replace("__REVIEWED__", json.dumps(review_info(*page))).replace("__LOGOS__", json.dumps(logos())) + LEAN + CODE + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key).replace("__LOGOS__", json.dumps(logos())) + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__LOGOS__", json.dumps(logos())).replace("__NAME__", json.dumps(name)).replace("__PAGE_BUILT__", json.dumps(page_built(name)))
+        tools = THEME + SUBTITLES + HEADER.replace("__REVIEWED__", json.dumps(review_info(*page))).replace("__LOGOS__", json.dumps(logos())) + LEAN + CODE + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key).replace("__LOGOS__", json.dumps(logos())) + SIDEBAR + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__LOGOS__", json.dumps(logos())).replace("__NAME__", json.dumps(name)).replace("__PAGE_BUILT__", json.dumps(page_built(name)))
         end = html.lower().rfind("</body>")
         html = html[:end] + tools + html[end:] if end >= 0 else html + tools
     if html.lstrip()[:9].lower() == "<!doctype":
