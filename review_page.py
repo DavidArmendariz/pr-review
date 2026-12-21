@@ -1032,7 +1032,9 @@ LEAN = r"""
   const summaryText = typeof REVIEW !== "undefined" && REVIEW.summary ? REVIEW.summary : "";
   const needs = open.slice(0, 3).map(card => {
     const pill = card.querySelector(".pill");
-    return `<li><a href="#${esc(card.id)}">${pill ? pill.outerHTML : ""}${esc(card.querySelector("h3")?.textContent.trim())}</a></li>`;
+    const num = card.querySelector("header .num");
+    const ref = num ? `<a class="ref-num" href="#${esc(card.id)}" style="--ref: ${getComputedStyle(num).backgroundColor}">${esc(num.textContent.trim())}</a> ` : "";
+    return `<li>${ref}<a href="#${esc(card.id)}">${pill ? pill.outerHTML : ""}${esc(card.querySelector("h3")?.textContent.trim())}</a></li>`;
   }).join("") + (open.length > 3 ? `<li class="none">and ${open.length - 3} more below</li>` : "");
   const box = document.createElement("section");
   box.className = "lean-summary " + outcome;
@@ -1042,6 +1044,135 @@ LEAN = r"""
       : '<span class="none">Nothing open. <a href="#verdict">Review it below</a>.</span>'}</span></div>`;
   const anchor = document.querySelector("section.video") || wrap.querySelector(".links")?.nextElementSibling || wrap.querySelector("h2");
   anchor ? anchor.before(box) : wrap.prepend(box);
+})();
+</script>
+"""
+
+
+CODE = r"""
+<style>
+  /* A finding's number, wherever the verdict or the chat mentions it: the same circle as on its card, linked to it. */
+  a.ref-num { display: inline-grid; place-items: center; min-width: 1.45em; height: 1.45em; padding: 0 .3em; box-sizing: border-box;
+    border-radius: 999px; background: var(--ref, var(--med, #e0a84a)); color: #fff !important; text-decoration: none !important;
+    font: 700 .74em/1 ui-monospace, SFMono-Regular, Menlo, monospace; vertical-align: .12em; margin: 0 .12em; position: relative; cursor: pointer; }
+  a.ref-num:hover { filter: brightness(1.15); }
+  a.ref-num[data-tip]:hover::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+    width: max-content; max-width: 320px; white-space: normal; text-align: left; padding: 6px 9px; border-radius: 7px; z-index: 20;
+    background: var(--fg, #e6e9ee); color: var(--bg, #111418); font: 500 12.5px/1.4 var(--sans, -apple-system, sans-serif); pointer-events: none; }
+  #pr-chat a.ref-num[data-tip]:hover::after { left: 0; transform: none; }
+  article.finding.ref-flash { animation: ref-flash 1.4s ease-out; }
+  @keyframes ref-flash { 0%, 40% { box-shadow: 0 0 0 3px var(--accent, #6c9cf0); } 100% { box-shadow: 0 0 0 3px transparent; } }
+  .hljs-keyword, .hljs-selector-tag, .hljs-meta .hljs-keyword { color: var(--hl-keyword); }
+  .hljs-string, .hljs-regexp, .hljs-addition, .hljs-meta .hljs-string { color: var(--hl-string); }
+  .hljs-number, .hljs-literal, .hljs-symbol, .hljs-attr, .hljs-attribute, .hljs-variable.constant_, .hljs-selector-attr { color: var(--hl-number); }
+  .hljs-comment, .hljs-quote, .hljs-meta { color: var(--hl-comment); font-style: italic; }
+  .hljs-title, .hljs-title.function_, .hljs-section, .hljs-selector-id, .hljs-selector-class { color: var(--hl-title); }
+  .hljs-built_in, .hljs-type, .hljs-title.class_, .hljs-variable, .hljs-template-variable, .hljs-params .hljs-variable, .hljs-name, .hljs-tag { color: var(--hl-type); }
+  .hljs-deletion { color: var(--hl-keyword); }
+</style>
+<script>
+(function () {
+  // Finding numbers: "(1, 4)" or "#2" in prose becomes the card's own numbered circle, linked to the card.
+  function numbered() {
+    const map = new Map();
+    document.querySelectorAll("article.finding").forEach((card, i) => {
+      const num = card.querySelector("header .num");
+      if (!num) return;
+      if (!card.id) card.id = "finding-" + (card.dataset.card || i);
+      map.set(num.textContent.trim(), { card, color: getComputedStyle(num).backgroundColor, title: card.querySelector("h3")?.textContent.replace(/[▸▾]/g, "").trim() || "" });
+    });
+    return map;
+  }
+  function badge(n, info) {
+    const a = document.createElement("a");
+    a.className = "ref-num";
+    a.href = "#" + info.card.id;
+    a.textContent = n;
+    a.dataset.tip = info.title;
+    a.style.setProperty("--ref", info.color);
+    return a;
+  }
+  const REF = /\((\d+(?:\s*,\s*\d+)*)\)|#(\d+)\b/g;
+  const HAS_REF = new RegExp(REF.source);
+  function linkNumbers(root, map) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: node => node.parentElement.closest("code, pre, a, .num, textarea, script, style") ? NodeFilter.FILTER_REJECT
+        : HAS_REF.test(node.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
+    });
+    // An answer often writes the number as code: `#2`.
+    root.querySelectorAll("code").forEach(code => {
+      const n = (code.textContent.trim().match(/^#(\d+)$/) || [])[1];
+      if (n && map.has(n) && !code.closest("pre")) code.replaceWith(badge(n, map.get(n)));
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(node => {
+      const parts = [];
+      let last = 0;
+      node.data.replace(REF, (match, list, single, at) => {
+        const nums = (list || single).split(/\s*,\s*/);
+        if (!nums.every(n => map.has(n))) return match;
+        parts.push(document.createTextNode(node.data.slice(last, at)), ...nums.map(n => badge(n, map.get(n))));
+        last = at + match.length;
+        return match;
+      });
+      if (!parts.length) return;
+      parts.push(document.createTextNode(node.data.slice(last)));
+      node.replaceWith(...parts);
+    });
+  }
+  document.addEventListener("click", event => {
+    const ref = event.target.closest("a.ref-num");
+    if (!ref) return;
+    const card = document.getElementById(ref.getAttribute("href").slice(1));
+    if (!card) return;
+    event.preventDefault();
+    card.scrollIntoView({ block: "start", behavior: "smooth" });
+    card.classList.remove("ref-flash");
+    void card.offsetWidth;
+    card.classList.add("ref-flash");
+  });
+
+  // Syntax colors: a fenced block's language when it names one, the file's extension for a GitHub diff,
+  // otherwise highlight.js's best guess among the languages these PRs use (left plain when it can't tell).
+  const GUESS = ["ruby", "python", "typescript", "javascript", "sql", "yaml", "bash", "json", "xml", "css", "go"];
+  function colorBlock(el, lang) {
+    const text = el.textContent;
+    const result = lang && hljs.getLanguage(lang) ? hljs.highlight(text, { language: lang, ignoreIllegals: true })
+      : hljs.highlightAuto(text, GUESS);
+    if (!lang && result.relevance < 5) return;
+    el.innerHTML = result.value;
+  }
+  function colorCode(root) {
+    root.querySelectorAll("pre:not([data-hl])").forEach(pre => {
+      pre.dataset.hl = "1";
+      const code = pre.querySelector("code") || pre;
+      colorBlock(code, (code.className.match(/language-([\w+-]+)/) || [])[1]);
+    });
+    root.querySelectorAll(".gh-hunk-code:not([data-hl])").forEach(block => {
+      block.dataset.hl = "1";
+      const ext = (block.closest(".gh-hunk")?.querySelector(".gh-hunk-path code")?.textContent.match(/\.(\w+)$/) || [])[1];
+      if (!ext || !hljs.getLanguage(ext)) return;
+      block.querySelectorAll(".gh-src").forEach(src => { src.innerHTML = hljs.highlight(src.textContent, { language: ext, ignoreIllegals: true }).value; });
+    });
+  }
+
+  let queued = false;
+  function decorate() {
+    queued = false;
+    const map = numbered();
+    if (map.size) document.querySelectorAll(".lean-summary .value, .verdict, article.finding header h3, #pr-chat .msg.bot .body").forEach(el => linkNumbers(el, map));
+    if (window.hljs) colorCode(document.body);
+  }
+  const soon = () => { if (!queued) { queued = true; requestAnimationFrame(decorate); } };
+  new MutationObserver(soon).observe(document.body, { childList: true, subtree: true });
+  if (!window.hljs) {
+    const script = document.createElement("script");
+    script.src = "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js";
+    script.onload = soon;
+    document.head.append(script);
+  }
+  soon();
 })();
 </script>
 """
@@ -1346,6 +1477,7 @@ THEME = r"""
     --core: #e3ecf8; --core-line: #4a6fa5; --new: #e3ecfb; --new-line: #2f6fde; --host: #eef1f5;
     --high: #c8352b; --high-bg: #fbe9e7; --med: #b8740b; --med-bg: #fdf1dc; --low: #5f6b7a; --low-bg: #eef1f5;
     --ok: #3c7a4a;
+    --hl-keyword: #cf222e; --hl-string: #0a3069; --hl-number: #0550ae; --hl-comment: #6e7781; --hl-title: #8250df; --hl-type: #953800;
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
   }
   @media (prefers-color-scheme: dark) { :root:root:root:not([data-theme="light"]) {
@@ -1353,13 +1485,15 @@ THEME = r"""
     --accent: #6c9cf0; --code-bg: #20252d;
     --core: #1d2a3d; --core-line: #7fa3d9; --new: #16283f; --new-line: #6c9cf0; --host: #222831;
     --high: #f0706a; --high-bg: #3a2020; --med: #e0a84a; --med-bg: #352a16; --low: #a3adba; --low-bg: #242a33;
-    --ok: #6fc285; } }
+    --ok: #6fc285;
+    --hl-keyword: #ff7b72; --hl-string: #a5d6ff; --hl-number: #79c0ff; --hl-comment: #8b949e; --hl-title: #d2a8ff; --hl-type: #ffa657; } }
   :root:root:root[data-theme="dark"] {
     --bg: #111418; --surface: #1a1e24; --fg: #e6e9ee; --muted: #93a0b0; --line: #2a3039;
     --accent: #6c9cf0; --code-bg: #20252d;
     --core: #1d2a3d; --core-line: #7fa3d9; --new: #16283f; --new-line: #6c9cf0; --host: #222831;
     --high: #f0706a; --high-bg: #3a2020; --med: #e0a84a; --med-bg: #352a16; --low: #a3adba; --low-bg: #242a33;
-    --ok: #6fc285; }
+    --ok: #6fc285;
+    --hl-keyword: #ff7b72; --hl-string: #a5d6ff; --hl-number: #79c0ff; --hl-comment: #8b949e; --hl-title: #d2a8ff; --hl-type: #ffa657; }
   /* A fixed card's tag already names the commit; older pages also put it before the title. */
   article.finding.waiting[data-status="fixed"] header h3::before { content: none; }
   article.finding.waiting header .pill, article.finding.folded header .pill { display: inline; margin-right: 8px; }
@@ -1433,7 +1567,7 @@ def render(name):
         html, titled = re.subn(r"<title[^>]*>.*?</title>", lambda _: f"<title>{title}</title>", html, count=1, flags=re.S | re.I)
         if not titled:
             html = html.replace("</style>", f"</style><title>{title}</title>", 1)
-        tools = THEME + SUBTITLES + HEADER.replace("__REVIEWED__", json.dumps(review_info(*page))).replace("__LOGOS__", json.dumps(logos())) + LEAN + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key).replace("__LOGOS__", json.dumps(logos())) + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__LOGOS__", json.dumps(logos())).replace("__NAME__", json.dumps(name)).replace("__PAGE_BUILT__", json.dumps(page_built(name)))
+        tools = THEME + SUBTITLES + HEADER.replace("__REVIEWED__", json.dumps(review_info(*page))).replace("__LOGOS__", json.dumps(logos())) + LEAN + CODE + DEMO.replace("__DEMO__", json.dumps(demo_info(name)).replace("</", "<\\/")) + TOOLS.replace("__KEY__", key).replace("__LOGOS__", json.dumps(logos())) + THREAD_REPLY.replace("__NAME__", json.dumps(name)) + CHAT_WIDGET.replace("__KEY__", key).replace("__LOGOS__", json.dumps(logos())).replace("__NAME__", json.dumps(name)).replace("__PAGE_BUILT__", json.dumps(page_built(name)))
         end = html.lower().rfind("</body>")
         html = html[:end] + tools + html[end:] if end >= 0 else html + tools
     if html.lstrip()[:9].lower() == "<!doctype":
