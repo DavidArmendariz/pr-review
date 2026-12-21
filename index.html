@@ -95,7 +95,8 @@
   .row.stacked .main { width: 100%; }
   .row.stacked .title { white-space: normal; }
   .row.stacked .actions { max-width: none; justify-content: flex-start; border-top: 1px solid var(--border); padding-top: 8px; }
-  .row.stacked .actions .notes, .row.stacked .actions .push-right { margin-left: auto; }
+  .row.stacked .actions .push-right { margin-left: auto; }
+  .row.stacked .actions .notes:not(:empty) { margin-left: 8px; }
   .row.stacked .actions .notes { display: inline-flex; align-items: center; gap: 14px; font-size: 13px; }
   .group { display: inline-flex; gap: 4px; align-items: center; }
   select { font: inherit; font-size: 12.5px; border: 1px solid var(--border); background: var(--card); color: var(--text);
@@ -266,8 +267,10 @@ function row(pr) {
     <div class="actions">
       ${reviewActions(pr)}
       <span class="notes">${notes.join("")}</span>
-      ${(pr.otherReviewers || []).length ? `<span class="reviewers"><span class="faces">${pr.otherReviewers.map(person => face(person, false, pr)).join("")}</span></span>` : ""}
-      <button data-done="${esc(pr.key)}">${pr.done ? "Undo" : "Done"}</button>
+      <span class="row-end push-right">
+        ${(pr.otherReviewers || []).length ? `<span class="reviewers"><span class="faces">${pr.otherReviewers.map(person => face(person, false, pr)).join("")}</span></span>` : ""}
+        <button data-done="${esc(pr.key)}">${pr.done ? "Undo" : "Done"}</button>
+      </span>
     </div>
   </div>`;
 }
