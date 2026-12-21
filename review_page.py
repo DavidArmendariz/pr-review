@@ -865,7 +865,7 @@ LEAN = r"""
     padding: 16px 18px; margin: 18px 0 8px; display: grid; gap: 12px; }
   .bigger-picture { margin: 18px 0 0; }
   .bigger-picture .label { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #98a39d); font-weight: 600; margin-bottom: 6px; }
-  .bigger-picture p { margin: 0; font-size: 15px; line-height: 1.6; }
+  .bigger-picture p { margin: 0; font-size: 15px; line-height: 1.6; max-width: none; }
   .lean-summary .row { display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: baseline; }
   .lean-summary .label { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #98a39d); font-weight: 600; }
   .lean-summary .value { font-size: 15px; line-height: 1.5; }
@@ -1187,6 +1187,33 @@ CODE = r"""
       node.replaceWith(...parts);
     });
   }
+  // "#24466" in prose is a PR in this repo: link it to GitHub. Finding numbers were already turned into badges.
+  const PR_REF = /#(\d{3,})\b/g;
+  function linkPullRequests(root) {
+    if (typeof REVIEW === "undefined") return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: node => node.parentElement.closest("code, pre, a, .num, textarea, script, style, button, .md-tabs") ? NodeFilter.FILTER_REJECT
+        : /#\d{3,}\b/.test(node.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(node => {
+      const parts = [];
+      let last = 0;
+      node.data.replace(PR_REF, (match, n, at) => {
+        const a = document.createElement("a");
+        a.href = `https://github.com/${REVIEW.repo}/pull/${n}`;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.textContent = match;
+        parts.push(document.createTextNode(node.data.slice(last, at)), a);
+        last = at + match.length;
+        return match;
+      });
+      parts.push(document.createTextNode(node.data.slice(last)));
+      node.replaceWith(...parts);
+    });
+  }
   document.addEventListener("click", event => {
     const ref = event.target.closest("a.ref-num");
     if (!ref) return;
@@ -1317,6 +1344,7 @@ CODE = r"""
       if ((tag.dataset.gh || "") !== tip) tip ? tag.dataset.gh = tip : delete tag.dataset.gh;
     });
     previewTabs();
+    document.querySelectorAll(".wrap, #pr-chat .msg.bot .body").forEach(linkPullRequests);
     labelSnippets();
     if (window.hljs) colorCode(document.body);
   }
