@@ -640,10 +640,12 @@ CHAT_WIDGET = r"""
         <button type="button" data-edit="${esc(m.id)}" data-tip="Edit" aria-label="Edit" ${busy ? "disabled" : ""}>${ICONS.edit}</button>
         <button type="button" data-rewind="${esc(m.id)}" data-tip="Rewind to here" aria-label="Rewind to here" ${busy ? "disabled" : ""}>${ICONS.rewind}</button></div></div>`;
       const who = (logoFor(m.reviewer) ? `<img src="${logoFor(m.reviewer)}" alt="">` : "") + esc(m.label || "") + (m.seconds ? `, answered in ${m.seconds}s` : "");
+      const mates = (m.stack || []).map(n => `<a href="https://github.com/${REVIEW.repo}/pull/${n}" target="_blank" rel="noopener">#${n}</a>`);
+      const read = mates.length ? `. It also read your chat on ${mates.length > 1 ? mates.slice(0, -1).join(", ") + " and " + mates.at(-1) : mates[0]} in this stack` : "";
       const body = m.state === "pending" ? `<span class="thinking">Thinking… <span class="clock" data-at="${esc(m.at)}">${elapsed(m.at)}</span></span>`
         : m.state === "failed" ? esc(m.text) : markdown(m.text);
       const acts = m.state === "done" ? `<div class="acts"><button type="button" data-copy="${esc(m.id)}" data-tip="Copy" aria-label="Copy">${ICONS.copy}</button></div>` : "";
-      return `<div class="turn bot"><div class="msg bot ${m.state === "failed" ? "failed" : ""}"><div class="who">${who}</div><div class="body">${body}</div></div>${acts}</div>`;
+      return `<div class="turn bot"><div class="msg bot ${m.state === "failed" ? "failed" : ""}"><div class="who">${who}${read}</div><div class="body">${body}</div></div>${acts}</div>`;
     }).join("") : '<div class="hello">Ask anything about this PR: why a change was made, what a finding means, what could break. The answer reads the code at the reviewed commit.</div>';
     if (atBottom || pending) log.scrollTop = log.scrollHeight;
     clearInterval(ticker);
@@ -1125,6 +1127,10 @@ CODE = r"""
   .code-when { font-size: 12.5px; font-weight: 600; margin: 10px 0 -2px; }
   .code-when.before { color: var(--muted, #98a39d); }
   .code-when.after { color: var(--ok, #6fc285); }
+  .before-after { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 14px; margin: 8px 0 14px; }
+  .before-after > div { min-width: 0; }
+  .before-after a.path { display: block; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .before-after pre, .before-after pre code { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .code-when.fix { color: var(--accent, #6c9cf0); }
   article.finding.ref-flash { animation: ref-flash 1.4s ease-out; }
   @keyframes ref-flash { 0%, 40% { box-shadow: 0 0 0 3px var(--accent, #6c9cf0); } 100% { box-shadow: 0 0 0 3px transparent; } }
@@ -1264,8 +1270,16 @@ CODE = r"""
   // Every snippet says whose code it is, from the commit its file link points at: Start here links the
   // base branch (before this PR), the rest link the reviewed commit (with this PR).
   const shaOf = a => ((a?.getAttribute("href") || "").match(/\/blob\/([0-9a-f]{7,40})\//) || [])[1];
+  function shortenPairPaths() {
+    document.querySelectorAll(".before-after a.path:not([data-full])").forEach(a => {
+      a.dataset.full = a.textContent;
+      a.title = a.textContent;
+      a.textContent = a.textContent.split("/").pop();
+    });
+  }
+
   function labelSnippets() {
-    const base = new Set([...document.querySelectorAll("section.start a.path")].map(shaOf).filter(Boolean));
+    const base = new Set([...document.querySelectorAll("section.start a.path, .before-after > div:first-child:not(:last-child) a.path")].map(shaOf).filter(Boolean));
     const head = typeof REVIEW !== "undefined" ? REVIEW.commit : "";
     document.querySelectorAll("pre:not([data-when])").forEach(pre => {
       pre.dataset.when = "";
@@ -1293,7 +1307,7 @@ CODE = r"""
       label.className = "code-when " + (before ? "before" : "after");
       label.textContent = before ? "Before this PR" : `With this PR, at commit ${sha.slice(0, 7)}`;
       pre.dataset.when = before ? "before" : "after";
-      pre.before(label);
+      (pre.closest(".before-after") ? link : pre).before(label);
     });
   }
 
@@ -1344,6 +1358,7 @@ CODE = r"""
       if ((tag.dataset.gh || "") !== tip) tip ? tag.dataset.gh = tip : delete tag.dataset.gh;
     });
     previewTabs();
+    shortenPairPaths();
     document.querySelectorAll(".wrap, #pr-chat .msg.bot .body").forEach(linkPullRequests);
     labelSnippets();
     if (window.hljs) colorCode(document.body);

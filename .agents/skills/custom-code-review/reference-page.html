@@ -292,6 +292,26 @@
       <p>The outbox becomes <code>packs/outbox</code>, a pack with no dependencies. The table <code>billing_outbox</code> is renamed <code>outbox_events</code>, and a <code>billing_outbox</code> view stays behind for pods still on the old code. A second migration adds an <code>origin</code> column.</p>
       <p>Instead of calling billing handlers directly, <code>Outbox::Processor</code> hands each event to named subscribers (<code>subscribers.rb:18</code>). The host app subscribes billing through <code>Billing::Events</code> in <code>config/initializers/packs.rb</code>.</p>
     </dd>
+    <dt>Before and after</dt>
+    <dd>
+      <p>The processor stops calling billing itself and hands each event to whoever subscribed.</p>
+      <div class="before-after">
+        <div>
+          <a class="path" href="https://github.com/example-org/storefront/blob/1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b/packs/billing/app/services/outbox/processor.rb#L22" target="_blank" rel="noopener">packs/billing/app/services/outbox/processor.rb:22</a>
+          <pre><code>def dispatch(row)
+  Billing::Handlers.call(row.payload)
+  row.update!(processed_at: Time.current)
+end</code></pre>
+        </div>
+        <div>
+          <a class="path" href="https://github.com/example-org/storefront/blob/3f9c2e1a7b5d4c8e9f0a1b2c3d4e5f6a7b8c9d0e/packs/outbox/app/services/outbox/processor.rb#L24" target="_blank" rel="noopener">packs/outbox/app/services/outbox/processor.rb:24</a>
+          <pre><code>def dispatch(row)
+  Outbox.subscribers.each { |s| s.call(row.payload) }
+  row.update!(processed_at: Time.current)
+end</code></pre>
+        </div>
+      </div>
+    </dd>
     <dt>Watch out for</dt>
     <dd><ul>
       <li>A table rename runs while old pods are still live.</li>

@@ -278,8 +278,8 @@ first sentence must stand alone.
   box. Use a comma, a colon or a full stop.
 - **Don't repeat.** Say each thing once: a point in the verdict isn't restated in the
   summary, a finding's detail isn't repeated in What this PR changes.
-- **No code words outside Technical detail.** The one exception is Start here's snippets
-  (below), which show the code a name stands for. Outside them, the folded Technical detail, the Post
+- **No code words outside Technical detail.** The exceptions are Start here's snippets and
+  What this PR changes' before and after snippets (below), which show the code a name stands for. Outside them, the folded Technical detail, the Post
   to PR drafts and the review box (those go to developers), never write class, method,
   column, flag, event or symbol names, and never lists like "wire_rows: issuer, commission".
   Say what the thing does in plain words ("the step that repays IOUs only looks at issuer
@@ -308,9 +308,15 @@ first sentence must stand alone.
    saying what it does and linked as `path:line`. Pick the code that makes the rest of the
    page click, not the diff (that's in the findings). Each term the snippets show gets its
    plain name from the table, so the page's plain words map back to code.
-3. **What this PR changes** (`<h2 id="what">`): Problem (1-2 sentences), Fix (≤3 bullets), Watch out for (deploy
-   order, stacked PRs, flags; omit if none). Plain words; file paths belong in the
-   findings' Technical detail.
+3. **What this PR changes** (`<h2 id="what">`): Problem (1-2 sentences), Fix (≤3 bullets), **Before and
+   after** (required on every page), Watch out for (deploy order, stacked PRs, flags; omit if none). Plain
+   words, except the snippets.
+   **Before and after:** 1 or 2 pairs, the lines that carry the change, not whole methods: the changed
+   lines plus only the context needed to read them (≤8 lines a side; cut the rest with `# ...`). Each pair is
+   `<div class="before-after">` holding two halves, each an `a.path` link then its `<pre><code>`: the before
+   half links the base sha (`/blob/<base sha>/<path>#L<n>`), the after half the reviewed head sha. The page
+   labels them "Before this PR" and "With this PR" from those links and shows them side by side. Put one
+   plain sentence above each pair saying what changed. A new file has no before half: show only the after.
 4. **Architecture diagram:** inline SVG, before → after, of the parts this PR touches:
    the components/packs/classes/tables involved and how calls or data flow between them.
    Show the old shape and the new shape side by side (or stacked on narrow screens),

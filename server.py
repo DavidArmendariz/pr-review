@@ -485,7 +485,18 @@ def conversation_notices(account, pull, mine):
             for e in after if not account.is_noise(e["login"], e["text"])]
 
 
-CHAT = chat.Chat(account_for, lambda account: claude_env(account, account.env))
+def stack_mates(key):
+    """The other PRs in key's stack in the inbox, bottom to tip."""
+    for view in inbox()["accounts"]:
+        prs = view["prs"] + view["mine"]
+        stack = next((pr["stack"]["id"] for pr in prs if pr["key"] == key and "stack" in pr), None)
+        if stack:
+            members = sorted((pr for pr in prs if pr.get("stack", {}).get("id") == stack), key=lambda pr: pr["stack"]["position"])
+            return [pr["key"] for pr in members if pr["key"] != key]
+    return []
+
+
+CHAT = chat.Chat(account_for, lambda account: claude_env(account, account.env), stack_mates)
 
 
 def followed_pr(account, key):

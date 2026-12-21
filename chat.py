@@ -23,6 +23,8 @@ COLLECTION = "chat"
 MAX_QUESTION = 4000
 HISTORY_TURNS = 10
 HISTORY_CHARS = 2500
+STACK_TURNS = 6
+STACK_CHARS = 1200
 REVIEW_TEXT_CHARS = 4000
 DROP_HEADING = "Drop findings"
 CARD_RE = re.compile(r'<article[^>]*\bdata-card="([^"]+)"[^>]*>.*?<h3[^>]*>(.*?)</h3>', re.S)
@@ -72,7 +74,7 @@ def drop_findings(name, text):
     return (text[:match.start()].rstrip() + "\n\n_" + note + "_\n" + text[match.end():]).strip()
 
 
-def prompt_for(repo, number, commit, page_file, history, question, review_text=""):
+def prompt_for(repo, number, commit, page_file, history, question, review_text="", stack_chats=()):
     lines = [
         f"You are answering my questions about GitHub pull request https://github.com/{repo}/pull/{number}.",
         f"The working directory is a checkout of {repo}. I reviewed commit {commit}: read the code as it is there "
@@ -99,6 +101,14 @@ def prompt_for(repo, number, commit, page_file, history, question, review_text="
         for message in history[-HISTORY_TURNS:]:
             who = "Me" if message["role"] == "user" else "You"
             lines.append(f"{who}: {message['text'][:HISTORY_CHARS]}")
+    if stack_chats:
+        lines.append("\nThis PR is in a stack. What I said in the chats of the other PRs in it; my decisions there "
+                     "(what's deprecated, what I dropped and why) hold here too unless this PR is different:")
+        for other, chat in stack_chats:
+            lines.append(f"On #{other}:")
+            for message in chat[-STACK_TURNS:]:
+                who = "Me" if message["role"] == "user" else "You"
+                lines.append(f"{who}: {message['text'][:STACK_CHARS]}")
     findings = cards(page_file)
     if findings:
         lines.append("\nThe findings on the page, as card id: title:\n" +
@@ -115,9 +125,10 @@ def prompt_for(repo, number, commit, page_file, history, question, review_text="
 
 
 class Chat:
-    def __init__(self, account_for, env_for):
+    def __init__(self, account_for, env_for, stack_mates):
         self.account_for = account_for
         self.env_for = env_for
+        self.stack_mates = stack_mates
         self.lock = threading.Lock()
 
     def recover(self):
@@ -130,6 +141,26 @@ class Chat:
                         **{k: v for k, v in message.items() if k != "id"}, "state": "failed",
                         "text": "The inbox restarted before this answer finished. Ask again."})
             self.ask_next(name)
+
+    def stack_chats(self, repo, number):
+        """The finished chats of the other PRs in this PR's stack, bottom to tip, as (number, messages)."""
+        mates = self.stack_mates(f"{repo}#{number}")
+        if not mates:
+            return []
+        names = {}
+        for name in page_names():
+            try:
+                names[review_page.meta(name)] = name
+            except review_page.UnknownPageError:
+                continue
+        found = []
+        for key in mates:
+            other_repo, _, other = key.rpartition("#")
+            name = names.get((other_repo, int(other)))
+            chat = [m for m in messages(name) if m["role"] == "user" or m.get("state") == "done"] if name else []
+            if chat:
+                found.append((int(other), chat))
+        return found
 
     def checkout_for(self, name):
         repo, number = review_page.meta(name)
@@ -162,10 +193,13 @@ class Chat:
         repo, number, account, checkout = self.checkout_for(name)
         commit = review_index().get(f"{repo}#{number}", {}).get("commit") or "the PR head"
         answer_id = f"{stamp}-2a"
+        stack_chats = self.stack_chats(repo, number)
         pending = {"role": "assistant", "text": "", "at": page_db.now(), "reviewer": reviewer,
-                   "label": reviewers.label_for(reviewer), "state": "pending"}
+                   "label": reviewers.label_for(reviewer), "state": "pending",
+                   "stack": [other for other, _ in stack_chats]}
         page_db.set_doc(name, COLLECTION, answer_id, pending)
-        prompt = prompt_for(repo, number, commit, review_page.source(name), history, question, review_text.strip())
+        prompt = prompt_for(repo, number, commit, review_page.source(name), history, question, review_text.strip(),
+                            stack_chats)
         threading.Thread(target=self.answer, args=(name, answer_id, pending, reviewer, prompt, checkout,
                                                    self.env_for(account)), daemon=True).start()
 
