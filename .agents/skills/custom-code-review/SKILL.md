@@ -635,7 +635,9 @@ commit. Never delete a card.
    - **Fixed:** the problem is gone. Set `data-status="fixed" data-fixed-in="<NEW sha7>"` on
      the `<article>` and a `<span class="tag status-fixed">fixed in <sha7></span>`; the card
      collapses by itself, with that tag in front of its title. It is the card's only status tag: remove any
-     "Fixed" or "resolved" tag, since "fixed in" already says both. Update its In plain words "Breaks
+     "Fixed" or "resolved" tag, since "fixed in" already says both. When the fix lives in a later PR of the stack
+     instead, the card keeps `data-status="valid"` and gets one tag, `<span class="tag">fixed later in #<number></span>`,
+     with no "Still valid at head" or "resolved on GitHub" tag beside it. Update its In plain words "Breaks
      anything today?" bullet to say it's fixed.
    - **Still there:** leave it; if the line moved, update the `path:line` links to `NEW`.
    - **Changed:** partly fixed or moved. `<span class="tag status-changed">changed in <sha7></span>`,

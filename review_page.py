@@ -949,7 +949,8 @@ LEAN = r"""
       if (t.hidden !== stale) t.hidden = stale;
     });
     const shown = [...header.querySelectorAll(".tag:not(.thread-state)")].map(t => t.textContent.trim().toLowerCase());
-    if (!text || shown.includes(text.toLowerCase())) return tag?.remove();
+    const fixed = shown.some(t => /^fixed (later )?in /.test(t));
+    if (!text || fixed || shown.some(t => t.startsWith(text.toLowerCase()))) return tag?.remove();
     if (!tag) {
       tag = Object.assign(document.createElement("span"), { className: "tag thread-state" });
       (header.querySelector(".tag:last-of-type") || header.querySelector(".pill") || header.firstElementChild).after(tag);
@@ -1362,10 +1363,17 @@ CODE = r"""
     queued = false;
     const map = numbered();
     if (map.size) document.querySelectorAll(".lean-summary .value, .verdict, article.finding header h3, #pr-chat .msg.bot .body").forEach(el => linkNumbers(el, map));
-    // A fixed card says so once: "fixed in <sha>" makes a "Fixed" or "resolved" tag beside it redundant.
-    document.querySelectorAll("article.finding header .tag.status-fixed").forEach(fixed => {
-      fixed.parentElement.querySelectorAll(".tag:not(.status-fixed)").forEach(tag => {
-        if (/^(fixed|resolved)$/i.test(tag.textContent.trim())) tag.remove();
+    // A fixed card says so once. "fixed in <sha>" makes a "Fixed" or "resolved" tag redundant; a fix that
+    // lives in a later PR of the stack reads "fixed later in #N", which also says it's still broken here.
+    document.querySelectorAll("article.finding header .tag").forEach(tag => {
+      const pr = tag.textContent.trim().match(/^fixed in (#\d+)$/i);
+      if (pr) tag.textContent = `fixed later in ${pr[1]}`;
+    });
+    document.querySelectorAll("article.finding header").forEach(header => {
+      const tags = [...header.querySelectorAll(".tag")];
+      if (!tags.some(t => /^fixed (later )?in /i.test(t.textContent.trim()))) return;
+      tags.forEach(tag => {
+        if (/^(fixed|resolved|resolved on github|still valid|still valid at head)$/i.test(tag.textContent.trim())) tag.remove();
       });
     });
     document.querySelectorAll("article.finding header .tag").forEach(tag => {
