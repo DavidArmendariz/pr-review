@@ -867,7 +867,10 @@ LEAN = r"""
     padding: 16px 18px; margin: 18px 0 8px; display: grid; gap: 12px; }
   .bigger-picture { margin: 18px 0 0; }
   .bigger-picture .label { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #98a39d); font-weight: 600; margin-bottom: 6px; }
-  .bigger-picture p { margin: 0; font-size: 15px; line-height: 1.6; max-width: none; }
+  .bigger-picture p, .bigger-picture li { margin: 0; font-size: 15px; line-height: 1.6; max-width: none; }
+  .bigger-picture > * + * { margin-top: 8px; }
+  .bigger-picture ul { margin-bottom: 0; padding-left: 22px; }
+  .bigger-picture li + li { margin-top: 2px; }
   .lean-summary .row { display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: baseline; }
   .lean-summary .label { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #98a39d); font-weight: 600; }
   .lean-summary .value { font-size: 15px; line-height: 1.5; }
@@ -1057,12 +1060,22 @@ LEAN = r"""
   });
   // The effort this PR is one step of comes first: it's the context the verdict and findings assume.
   const bigHead = [...document.querySelectorAll("section.start h3")].find(h => /bigger picture/i.test(h.textContent));
-  const bigText = bigHead?.nextElementSibling;
-  if (bigText?.tagName === "P") {
+  // A paragraph, or a paragraph, the list of earlier PRs and a paragraph on where this one fits.
+  const bigParts = [];
+  const first = bigHead?.nextElementSibling;
+  if (first?.tagName === "P") {
+    bigParts.push(first);
+    const list = first.nextElementSibling;
+    if (list && /^(UL|OL)$/.test(list.tagName)) {
+      bigParts.push(list);
+      if (list.nextElementSibling?.tagName === "P") bigParts.push(list.nextElementSibling);
+    }
+  }
+  if (bigParts.length) {
     const big = document.createElement("section");
     big.className = "bigger-picture";
     big.innerHTML = '<div class="label">The bigger picture</div>';
-    big.append(bigText);
+    big.append(...bigParts);
     bigHead.remove();
     box.before(big);
   }
@@ -1349,6 +1362,12 @@ CODE = r"""
     queued = false;
     const map = numbered();
     if (map.size) document.querySelectorAll(".lean-summary .value, .verdict, article.finding header h3, #pr-chat .msg.bot .body").forEach(el => linkNumbers(el, map));
+    // A fixed card says so once: "fixed in <sha>" makes a "Fixed" or "resolved" tag beside it redundant.
+    document.querySelectorAll("article.finding header .tag.status-fixed").forEach(fixed => {
+      fixed.parentElement.querySelectorAll(".tag:not(.status-fixed)").forEach(tag => {
+        if (/^(fixed|resolved)$/i.test(tag.textContent.trim())) tag.remove();
+      });
+    });
     document.querySelectorAll("article.finding header .tag").forEach(tag => {
       const text = tag.textContent.trim().toLowerCase();
       const resolved = text === "resolved";

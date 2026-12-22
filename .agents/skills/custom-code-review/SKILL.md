@@ -175,9 +175,11 @@ and the code on master:
   (dollars, counts), shown as a small table of the records or balances before and after the PR's
   code runs. Even a refactor or a config change gets one: show what a caller sees before and after.
   Reuse the same numbers in the findings' examples so I only learn one story.
-- **Bigger picture:** the effort this PR is one step of, in 2-3 sentences: what the team
-  is building and why (the business reason), what already shipped (PR numbers and titles),
-  and where this PR fits. Say what each earlier PR did from its own title and diff, one clause
+- **Bigger picture:** the effort this PR is one step of: one `<p>` of 1-2 sentences on what the
+  team is building and why (the business reason); then, when earlier PRs shipped, a `<ul>` with
+  one `<li>` per PR (`#<number>` and what it did, one short clause), oldest first, never a list of
+  PRs inside a sentence; then one `<p>` on where this PR fits (name stack-mates after it in that `<p>`).
+  With no earlier PRs, it is a single `<p>`. Say what each earlier PR did from its own title and diff, one clause
   per PR; never fold several PRs into one summary that credits one with another's work. This is what I'm missing most when the PR is someone else's.
 - **Background:** how this part of the system works today, before the PR: what the
   pieces are, who calls whom, why it exists. Read the code on the base branch and any AGENTS.md / CLAUDE.md
@@ -258,8 +260,8 @@ the reference page must not contain any real repo, PR, person, ticket, code or l
 
 **Page sections, in order:**
 
-**How the page is read.** The inbox shows The bigger picture first (the one `<p>` right after
-Start here's "The bigger picture" `<h3>`), then a summary (your `summary`, the
+**How the page is read.** The inbox shows The bigger picture first (the `<p>`, `<ul>` and `<p>` right after
+Start here's "The bigger picture" `<h3>`, up to the next heading or table), then a summary (your `summary`, the
 verdict's first sentence and the open findings), moves Start here's concepts table (its first
 table, before the example) into a Glossary in the sidebar, folds Start here, What this PR changes and the
 diagram into one "Background" line, shows each finding as one line until clicked, and hides
@@ -632,7 +634,8 @@ commit. Never delete a card.
    at `NEW`; `git diff OLD..NEW -- <path>` shows what moved):
    - **Fixed:** the problem is gone. Set `data-status="fixed" data-fixed-in="<NEW sha7>"` on
      the `<article>` and a `<span class="tag status-fixed">fixed in <sha7></span>`; the card
-     collapses by itself, with that tag in front of its title. Update its In plain words "Breaks
+     collapses by itself, with that tag in front of its title. It is the card's only status tag: remove any
+     "Fixed" or "resolved" tag, since "fixed in" already says both. Update its In plain words "Breaks
      anything today?" bullet to say it's fixed.
    - **Still there:** leave it; if the line moved, update the `path:line` links to `NEW`.
    - **Changed:** partly fixed or moved. `<span class="tag status-changed">changed in <sha7></span>`,

@@ -260,6 +260,13 @@
   </section>
   <h2 id="start">Start here: what the outbox is</h2>
   <section class="start">
+    <h3>The bigger picture</h3>
+    <p>The platform team is splitting order events out of billing so other teams can act on them without touching billing code.</p>
+    <ul>
+      <li>#412 moved the billing handlers behind one entry point.</li>
+      <li>#418 made replays safe to run twice.</li>
+    </ul>
+    <p>This PR moves the outbox into its own pack with subscribers. Next, #431 subscribes shipping.</p>
     <p>The <strong>outbox</strong> is a to-do list the app keeps for billing. When an order changes (paid, refunded), the code writes a row saying "tell billing about this", in the same database transaction as the order change. A job then works through the list and tells billing. If the order change rolls back, the row disappears with it, so billing never hears about something that didn't happen.</p>
     <h3>Where it's stored</h3>
     <div class="tbl"><table>
